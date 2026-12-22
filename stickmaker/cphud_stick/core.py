@@ -26,10 +26,14 @@ BT_RE = re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
 
 # Files on an existing stick that belong to a program (moved aside before writing, so a
 # feature left out cannot stay active through a stale file). Recordings stay where they are.
-KEEP_ON_STICK = ("cphud-au/logs/", "cphud-au/hicar/state/", "cphud-gauge-trial/trial.log")
+KEEP_ON_STICK = ("cphud-au/logs/", "cphud-au/hicar/state/", "cphud-gauge-trial/trial.log", "cphud-cn/logs/")
+# The CN (G5) firmware images a CN stick carries (cn.py), so an AU stick made over a CN one,
+# or the other way round, cannot keep a stale image.
+CN_ROOT_FILES = tuple(n + s for n in ("os.bin", "svp.bin", "app-pkg.bin", "radio.bin", "dsp.bin",
+                                      "gps-boot.bin", "gps-upgrade.bin") for s in ("", ".md5")) + ("mksdupgrade",)
 PROGRAM_ROOT_FILES = ("t", "tweaks.sh", "jci-autoupdate", "gauge.sh", "gauge-after-hud.sh",
-                      "cphud-combo", MANIFEST)
-PROGRAM_DIRS = ("cphud-au", "cphud-gauge-trial")
+                      "cphud-combo", MANIFEST) + CN_ROOT_FILES
+PROGRAM_DIRS = ("cphud-au", "cphud-gauge-trial", "cphud-cn")
 
 
 class StickError(Exception):
@@ -337,21 +341,31 @@ def write_plan(plan, target, log=print, stick=True):
     written = {}
     n = len(plan.files)
     for i, rel in enumerate(sorted(plan.files), 1):
-        data = plan.read(rel)
         dst = os.path.join(target, *rel.split("/"))
         os.makedirs(os.path.dirname(dst), exist_ok=True)
+        kind, v = plan.files[rel]
+        h = hashlib.sha256()
         with open(dst, "wb") as f:
-            f.write(data)
+            if kind == "data":
+                f.write(v)
+                h.update(v)
+            else:                          # copied in blocks: CN firmware images are hundreds of MB
+                with open(v, "rb") as fi:
+                    for block in iter(lambda: fi.read(1 << 20), b""):
+                        f.write(block)
+                        h.update(block)
             f.flush()
             os.fsync(f.fileno())
-        written[rel] = sha256_bytes(data)
+        written[rel] = h.hexdigest()
         if i % 10 == 0 or i == n:
             log("已写入 %d/%d" % (i, n))
-    for name in UP_NAMES:                  # also in an exported folder: copied to a stick as they are
-        with open(os.path.join(target, name), "wb"):
-            pass
+    up = getattr(plan, "up_triggers", True)  # a CN stick (cn.py) is a firmware stick: no AU triggers
+    if up:
+        for name in UP_NAMES:              # also in an exported folder: copied to a stick as they are
+            with open(os.path.join(target, name), "wb"):
+                pass
     manifest = {"made_by": "cphud stickmaker", "version": plan.version, "features": plan.features,
-                "time": time.strftime("%Y-%m-%d %H:%M:%S"), "files": written}
+                "time": time.strftime("%Y-%m-%d %H:%M:%S"), "up_triggers": up, "files": written}
     with open(os.path.join(target, MANIFEST), "w", encoding="utf-8", newline="\n") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=1)
         f.flush()
@@ -367,14 +381,17 @@ def verify(target, stick=True, log=print):  # noqa: ARG001 - stick kept for call
     for rel, want in manifest["files"].items():
         p = os.path.join(target, *rel.split("/"))
         try:
+            h = hashlib.sha256()
             with open(p, "rb") as f:
-                got = sha256_bytes(f.read())
+                for block in iter(lambda: f.read(1 << 20), b""):
+                    h.update(block)
+            got = h.hexdigest()
         except OSError:
             got = None
         if got != want:
             log("校验失败：%s" % rel)
             bad += 1
-    for name in UP_NAMES:
+    for name in UP_NAMES if manifest.get("up_triggers", True) else ():
         if not os.path.isfile(os.path.join(target, name)):
             log("缺少触发文件 %s" % name)
             bad += 1

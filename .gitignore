@@ -1,6 +1,7 @@
 # Build output
 /out/
 /au/hicar/out/
+/cn/out/
 /au/carlife/out/
 /mazda/build*/
 __pycache__/

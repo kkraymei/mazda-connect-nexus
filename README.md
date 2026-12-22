@@ -2,6 +2,7 @@
 
 把手机导航的转向箭头、距离、路名和限速显示到马自达原厂抬头显示（HUD）上，并可选装 HiCar 投屏和仪表盘页面。
 目标车机：CMU150，固件 74.00.324A（ADR 4A N）。其他固件版本安装时会被拒绝。
+国产悦联 G5 的 CarLife HUD 支持 `KD5J-31-042.1` 和 `KD5T-31-042.1` 两份固件，**不可混刷**；按车机版本、零件号和是否 Bose 选，不要按车型选。目前**无实车验证**，只有 CarLife 支持制盘安装，CarPlay/HiCar 仍为实验程序，见 [cn/README.md](cn/README.md)。
 
 > **免责声明 / Disclaimer.** 这是非官方的社区改装，与马自达公司没有任何关系。“Mazda” 仅用于说明运行硬件。
 > 风险自负，可能影响车辆保修，作者不提供任何担保（见 [LICENSE](LICENSE)）。
@@ -53,6 +54,7 @@ M3TOOLCHAIN=$PWD/mazda/m3-toolchain sh tools/build_bundle.sh
 | `au/hicar/`、`au/carlife/`、`au/common/` | HiCar / CarLife 程序与共用的 HUD 输出 |
 | `au/ui/` | 仪表盘页面 |
 | `install/` | iAP2 补丁的安装与卸载脚本 |
+| `cn/` | 国产悦联 G5：HUD 输出、CarLife 钩子、校准工具（实验） |
 
 ## 许可与致谢
 
