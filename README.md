@@ -1,0 +1,65 @@
+# Mazda CPHUD：CarPlay / Android Auto / HiCar 导航上原厂 HUD
+
+把手机导航的转向箭头、距离、路名和限速显示到马自达原厂抬头显示（HUD）上，并可选装 HiCar 投屏和仪表盘页面。
+目标车机：CMU150，固件 74.00.324A（ADR 4A N）。其他固件版本安装时会被拒绝。
+
+> **免责声明 / Disclaimer.** 这是非官方的社区改装，与马自达公司没有任何关系。“Mazda” 仅用于说明运行硬件。
+> 风险自负，可能影响车辆保修，作者不提供任何担保（见 [LICENSE](LICENSE)）。
+> This is an unofficial, community-developed modification, not affiliated with or endorsed by Mazda Motor
+> Corporation. Use at your own risk; there is no warranty of any kind (see [LICENSE](LICENSE)).
+
+## 功能（制作 U 盘时可单独开关）
+
+| 功能 | 说明 |
+|---|---|
+| CarPlay HUD（核心） | iPhone CarPlay 的转向箭头、距离、路名上 HUD |
+| 限速标志 | 从原厂导航取限速值；HUD 不在投屏与原厂导航之间闪烁（需导航 SD 卡） |
+| Android Auto HUD | Google 地图、Waze 的转向、距离、车道上 HUD |
+| CarPlay 车道（iAP2） | 从 iPhone 的 iAP2 数据取车道信息 |
+| 华为 HiCar | 常驻 HiCar 投屏、主页按钮、导航上 HUD；含 CarLife 试验 |
+| 仪表盘页面 | 中控屏叠加圆环仪表（转速、车速、G 力、油耗） |
+
+安装只改补丁需要的几处配置并逐项记录，卸载按记录撤销，其他改装的改动保留；安装前的只读检查不通过就什么都不改。
+详细改动见 [au/README.md](au/README.md)。
+
+## 快速开始
+
+1. **拿到成品包**：从 GitHub Releases 下载 `cphud-bundle-<版本>.zip` 并解压；或自己编译（见下）。
+2. **制作 U 盘**：准备一个 FAT32 格式的 U 盘，双击 `stickmaker/StickMaker.cmd`（需要 [Python 3.8+](https://www.python.org/downloads/)），
+   选成品包 → 选 U 盘 → 勾选功能 → 写入。说明见 [docs/stickmaker.md](docs/stickmaker.md)。
+3. **上车**：发动机运转时插入 U 盘。默认的「自动安装」会倒计时 20 秒（拔盘即取消），安装后车机自动重启一次；之后再插只做只读检查。
+4. **卸载**：用制盘软件做一张「自动卸载」盘插上即可。
+
+## 从源码编译
+
+WSL 或 Linux，需要 [m3-toolchain](https://github.com/lmagder/m3-toolchain)（ARM 交叉编译器，仓库里是 git 子模块 `mazda/m3-toolchain`）、node 和 python3：
+
+```bash
+git submodule update --init mazda/m3-toolchain      # 或 git clone https://github.com/lmagder/m3-toolchain ~/m3-toolchain
+M3TOOLCHAIN=$PWD/mazda/m3-toolchain sh tools/build_bundle.sh
+# → out/bundle-<版本>/，在制盘软件里选它
+```
+
+补丁库的编译细节和新增补丁目标见 [docs/build.md](docs/build.md)；整体设计见 [docs/unified.md](docs/unified.md)。
+
+## 目录
+
+| 路径 | 内容 |
+|---|---|
+| `stickmaker/` | U 盘制作软件：图形界面 + 命令行，功能清单在 `features.json` |
+| `tools/build_bundle.sh` | 一次编译全部组件并生成成品包 |
+| `mazda/` | 车机补丁（每个 OEM 库一个 `LD_PRELOAD` 补丁）源码与 Makefile |
+| `au/usb/` | U 盘上运行的脚本（菜单、安装、卸载、只读检查、HiCar 守护、仪表启动） |
+| `au/hicar/`、`au/carlife/`、`au/common/` | HiCar / CarLife 程序与共用的 HUD 输出 |
+| `au/ui/` | 仪表盘页面 |
+| `install/` | iAP2 补丁的安装与卸载脚本 |
+
+## 许可与致谢
+
+GNU Affero General Public License v3.0，见 [LICENSE](LICENSE)。基于
+[KidMixer/mazda-carplay-hud](https://github.com/KidMixer/mazda-carplay-hud)、
+[ilshyma/mazda-carplay-hud](https://github.com/ilshyma/mazda-carplay-hud)、
+[VitaliyKurokhtin/oem-aa-mod](https://github.com/VitaliyKurokhtin/oem-aa-mod)（原 README 存于
+[docs/upstream-oem-aa-mod.md](docs/upstream-oem-aa-mod.md)），部分代码来自
+[Trevelopment/headunit](https://github.com/Trevelopment/headunit)，见 [NOTICE.md](NOTICE.md)。
+第三方库：mbedtls（Apache-2.0）、vo-aacenc（Apache-2.0，`au/hicar/aacenc/NOTICE`）。

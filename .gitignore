@@ -1,0 +1,10 @@
+# Build output
+/out/
+/au/hicar/out/
+/au/carlife/out/
+/mazda/build*/
+__pycache__/
+*.pyc
+# Personal data must never be committed: pairing records, local stick settings
+hichain.dat
+/stickmaker/settings.local.json

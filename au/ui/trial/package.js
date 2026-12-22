@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const au = path.resolve(__dirname, '../..');
+const out = path.resolve(process.argv[2] || path.join(au, '../dist/cphud-gauge-trial'));
+const files = new Map();
+function source(relative) { return fs.readFileSync(path.join(au, relative), 'utf8').replace(/\r\n/g, '\n'); }
+// [2026-12-14] The trial shows the ring gauge (au/ui/design/analog.html, FC / FD) instead of the old
+// three-page gauge (au/ui/page, on hold). The page goes in as it is, with one script line in front of
+// its own that switches it to the car's /live.json (CPHUD.parkTrial).
+function ringGauge() {
+  const html = source('ui/design/analog.html');
+  const marker = '<canvas id="c" width="800" height="480"></canvas>\n<script>';
+  if (html.split(marker).length !== 2) throw new Error('analog.html: canvas / script marker not found');
+  return html.replace(marker, () => '<canvas id="c" width="800" height="480"></canvas>\n' +
+    '<script>var CPHUD = { parkTrial: true };</script>\n<script>');
+}
+files.set('t', source('usb/t').replace(/cphud-au-lock/g, 'cphud-gauge-usb-lock'));
+files.set('tweaks.sh', source('ui/trial/tweaks.sh'));
+files.set('jci-autoupdate', '\n');
+const prefix = 'cphud-gauge-trial/';
+for (const file of ['start.sh', 'overlay.js', 'dbus.awk']) files.set(prefix + file, source('ui/trial/' + file));
+files.set(prefix + 'normalize.awk', source('ui/trial/normalize.awk'));
+files.set(prefix + 'index.html', ringGauge());
+files.set(prefix + 'TRIAL', 'parking trial 2 (ring gauge)\n');
+const lines = [];
+for (const [relative, content] of files) {
+  const dest = path.join(out, relative);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, content);
+  lines.push(crypto.createHash('md5').update(content).digest('hex') + '  ./' + relative);
+}
+fs.writeFileSync(out + '.md5', lines.join('\n') + '\n');
+console.log(out);

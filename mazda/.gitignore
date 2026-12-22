@@ -1,0 +1,5 @@
+/build
+*.o
+*.d
+/build-diag
+/build-au

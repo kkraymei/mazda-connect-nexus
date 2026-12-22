@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "comment": "What the stick maker can put on a stick. Paths are stick paths; a source (a bundle from tools/build_bundle.sh, or any full stick layout) supplies them under the same paths. A feature whose files are missing in the source is shown as unavailable. Files the maker writes itself (MD5SUMS, VERSION, auto_action, ...) are not listed here.",
+  "features": [
+    {
+      "id": "core",
+      "code": "",
+      "name": "CarPlay HUD（核心，必选）",
+      "desc": "iPhone CarPlay 的转向箭头、距离和路名显示到原厂 HUD；含安装、卸载和只读检查脚本。",
+      "required": true,
+      "files": [
+        "t", "tweaks.sh",
+        "cphud-au/run.sh", "cphud-au/install.sh", "cphud-au/uninstall.sh", "cphud-au/common.sh",
+        "cphud-au/probe.sh", "cphud-au/start_delay", "cphud-au/libpatch.conf"
+      ],
+      "shims": ["cphud-au/libpatch-blmjcicarplay.so"]
+    },
+    {
+      "id": "speedlimit",
+      "code": "sl",
+      "name": "限速标志",
+      "desc": "从原厂导航取限速值显示到 HUD，并防止 HUD 在投屏与原厂导航之间闪烁。需要导航 SD 卡；没有时安装器自动跳过。",
+      "default": true,
+      "shims": ["cphud-au/libpatch-svcjcinavi.so"]
+    },
+    {
+      "id": "androidauto",
+      "code": "aa",
+      "name": "Android Auto HUD",
+      "desc": "Android Auto（Google 地图、Waze）的转向、距离和车道显示到 HUD。只改 HUD 相关设置，媒体、触摸、音频保持原厂。",
+      "default": true,
+      "shims": ["cphud-au/libpatch-blmjciaapa.so", "cphud-au/libpatch-aap_service.so"]
+    },
+    {
+      "id": "iap2",
+      "code": "ip",
+      "name": "CarPlay 车道（iAP2 补丁）",
+      "desc": "从 iPhone 的 iAP2 数据里取车道信息给 HUD。会在 U 盘上留少量 iAP2 记录（有空间上限）。",
+      "default": true,
+      "files": ["cphud-au/iap2/install.sh", "cphud-au/iap2/uninstall.sh"],
+      "shims": ["cphud-au/iap2/libpatch-ipoddev_full_auth.so"]
+    },
+    {
+      "id": "hicar",
+      "code": "hc",
+      "name": "华为 HiCar（含 CarLife 试验）",
+      "desc": "常驻 HiCar 投屏：插华为/荣耀手机即投屏，主页加 HiCar 按钮，导航上 HUD；三星等手机走 CarLife 试验程序。",
+      "default": false,
+      "files": [
+        "cphud-au/hicar/hicard.sh", "cphud-au/hicar/say.sh", "cphud-au/hicar/hicar.conf",
+        "cphud-au/hicar/hicar-probe", "cphud-au/hicar/hicar-view", "cphud-au/hicar/libdlgfont.so",
+        "cphud-au/hicar/guimount.sh", "cphud-au/hicar/hicar-button.js",
+        "cphud-au/hicar/carlife-probe", "cphud-au/hicar/carlife.conf"
+      ],
+      "shims": ["cphud-au/libpatch-svcjciusbmgr.so"]
+    },
+    {
+      "id": "gauge",
+      "code": "g",
+      "name": "仪表盘页面",
+      "desc": "插盘后在中控屏叠加圆环仪表（转速、车速、G 力、油耗等），只读车辆信号。U 盘需一直插着。",
+      "default": false,
+      "files": [
+        "gauge.sh", "gauge-after-hud.sh",
+        "cphud-gauge-trial/start.sh", "cphud-gauge-trial/index.html", "cphud-gauge-trial/overlay.js",
+        "cphud-gauge-trial/dbus.awk", "cphud-gauge-trial/normalize.awk", "cphud-gauge-trial/TRIAL"
+      ],
+      "modes": ["auto-install", "check-only"]
+    },
+    {
+      "id": "diagnostics",
+      "code": "d",
+      "name": "诊断与行车记录（开发用）",
+      "desc": "每次插盘做触摸/显示诊断，并被动录制车辆信号直到拔盘（每 3 分钟存一段）。只在完整开发目录里提供。",
+      "default": false,
+      "dev": true,
+      "files": [
+        "cphud-au/signals.sh", "cphud-au/diag.sh", "cphud-au/uiprobe.sh", "cphud-au/bootwatch.sh",
+        "cphud-au/gpsread", "cphud-au/capture_seconds", "cphud-au/touch_seconds"
+      ]
+    }
+  ],
+  "modes": [
+    {"id": "auto-install", "name": "自动安装（推荐）", "desc": "插入后倒计时 20 秒（拔盘可取消）自动安装并重启一次；之后再插只做检查。不需要点屏幕。"},
+    {"id": "menu", "name": "屏幕菜单", "desc": "插入后弹出菜单，点「Check」检查或「Install」安装。仪表盘不能与此方式同用。"},
+    {"id": "check-only", "name": "只读检查", "desc": "U 盘上不放任何补丁，只检查车机能否安装，什么都不改。"},
+    {"id": "auto-uninstall", "name": "自动卸载", "desc": "插入后倒计时自动卸载本补丁（只撤销本补丁记录的改动）并重启一次。"}
+  ]
+}
