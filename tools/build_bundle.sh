@@ -99,7 +99,7 @@ mkdir -p "$A/hicar" "$A/iap2" "$OUT/cphud-gauge-trial"
 U=$P/au/usb
 cp "$U/combo/t" "$OUT/t"                         # starts the gauge too when the stick has it
 cp "$U/tweaks.sh" "$U/combo/gauge-after-hud.sh" "$OUT/"
-for f in run.sh install.sh uninstall.sh common.sh probe.sh start_delay libpatch.conf; do cp "$U/cphud-au/$f" "$A/"; done
+for f in run.sh install.sh uninstall.sh common.sh dlg.sh dialog_skin probe.sh start_delay libpatch.conf; do cp "$U/cphud-au/$f" "$A/"; done
 echo "$VER" > "$A/VERSION"
 for s in blmjcicarplay svcjcinavi blmjciaapa aap_service svcjciusbmgr; do cp "$REL/libpatch-$s.so" "$A/"; done
 cp "$P/install/ipoddev-hook-install.sh" "$A/iap2/install.sh"
@@ -107,6 +107,7 @@ cp "$P/install/ipoddev-hook-uninstall.sh" "$A/iap2/uninstall.sh"
 cp "$REL/libpatch-ipoddev_full_auth.so" "$A/iap2/"
 H=$P/au/hicar/out
 cp "$H/hicar-probe" "$H/libdlgfont.so" "$P/au/carlife/out/carlife-probe" "$A/hicar/"
+cp "$H/libdlgfont.so" "$A/"                     # the look of the stick's own notes (dlg.sh)
 cp "$VIEW" "$A/hicar/hicar-view"
 for f in hicard.sh say.sh guimount.sh hicar-button.js carlife.conf; do cp "$U/cphud-hicar/$f" "$A/hicar/"; done
 cat "$U/cphud-hicar/hicar-base.conf" "$U/cphud-hicar/resident.conf" "$P/au/hicar/nav-hud.conf" > "$A/hicar/hicar.conf"

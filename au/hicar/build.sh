@@ -142,9 +142,9 @@ arm|viewer)
     $ARM $CFLAGS $MBED_INC -o "$OUT/test_hichain-arm" "$HERE/test_hichain.c" $AUTH_SRC "$HERE/nearby.c" "$HERE/sha256.c" "$OUT/libmbed-arm.a"
     $ARM $CFLAGS $MBED_INC -o "$OUT/test_dmsdp-arm" "$HERE/test_dmsdp.c" $AUTH_SRC "$HERE/nearby.c" "$HERE/sha256.c" "$OUT/libmbed-arm.a"
     $ARM $CFLAGS $MBED_INC -o "$OUT/test_hisight-arm" "$HERE/test_hisight.c" $AUTH_SRC "$HERE/nearby.c" "$HERE/sha256.c" "$OUT/libmbed-arm.a"
-    # Dialog font shim (only preloaded into the stick's own jci-dialog notes) + its render test.
+    # Dialog fonts + look (only preloaded into the stick's own jci-dialog notes) + its render test.
     "$T-gcc" --sysroot="$S" -march=armv7-a -mtune=cortex-a9 -mfpu=neon $CFLAGS -fPIC -shared \
-        -fvisibility=hidden -o "$OUT/libdlgfont.so" "$HERE/dlgfont.c" -ldl
+        -fvisibility=hidden -o "$OUT/libdlgfont.so" "$HERE/dlgfont.c" "$HERE/dlgskin.c" -ldl
     "$T-strip" "$OUT/libdlgfont.so"
     "$T-gcc" --sysroot="$S" -march=armv7-a -mtune=cortex-a9 -mfpu=neon $CFLAGS -o "$OUT/dlgfont_test" "$HERE/dlgfont_test.c" -ldl
     echo "built $OUT/libdlgfont.so ($(wc -c < "$OUT/libdlgfont.so") bytes)"

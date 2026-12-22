@@ -643,7 +643,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
       else if (s.dtcElec) key = 'comm';
       else if (s.fuelLow) key = 'fuel';
       else if (s.lever === 'P' || (s.speed < 1 && s.handbrake)) key = 'park';
-      else if (s.speed >= 60 && Math.abs(s.lon) < 0.08) key = 'cruise';
+      else if (s.speed >= (MPH ? 37 : 60) && Math.abs(s.lon) < 0.08) key = 'cruise';
       else key = 'normal';
     }
     for (i = 0; i < STATES.length; i++) if (STATES[i].key === key) return STATES[i];
@@ -718,7 +718,10 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
   // ---- speed: a single connector row and a seven-segment readout in a ruled frame ----------------
   // Top of scale: 180, 260 or 330 km/h (?vmax=, or up / down to cycle); theme colour, then amber from 70 %,
   // red for the top 15 %. On the car the speed is CarSpeedResp (verified to 0.1 %).
-  var VMAXES = [180, 260, 330], vmaxI = VMAXES.indexOf(Number((/[?&]vmax=(\d+)/.exec(q) || [])[1]));
+  // Speed unit: km/h, or mph for a car sold in miles (CPHUD.units = 'mph', set by the stick's region;
+  // ?units=mph previews it). The page works in the display unit from the signal on.
+  var MPH = !!((window.CPHUD && window.CPHUD.units === 'mph') || /[?&]units=mph/.test(q)), SPEED_UNIT = MPH ? 'MPH' : 'KM/H';
+  var VMAXES = MPH ? [110, 160, 200] : [180, 260, 330], vmaxI = VMAXES.indexOf(Number((/[?&]vmax=(\d+)/.exec(q) || [])[1]));
   if (vmaxI < 0) vmaxI = SET.vmax;
   var FC_SPEED = { panel: '#14090c', border: '#86333a', main: '#ff6542', hi: '#ffda49', red: '#ff2946', off: '#452027', dim: '#d38c80',
               glow: 'rgba(255,54,20,.45)', ghost: '#35151b', tick: '#ffda49', slant: 0.07 };
@@ -770,7 +773,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
   }
   // Single connector bank with contacts along the lower edge.
   function speedRatio(s) { return Math.min(clamp(s.speed, 0, 999) / VMAXES[vmaxI], 1); }
-  function barCells() { return VMAXES[vmaxI] === 260 ? 26 : VMAXES[vmaxI] === 330 ? 33 : 24; }
+  function barCells() { return MPH ? [22, 24, 25][vmaxI] : VMAXES[vmaxI] === 260 ? 26 : VMAXES[vmaxI] === 330 ? 33 : 24; }
   // part: 'digits' or 'bar', or neither for both (base pass)
   function speedBand(s, x0, part) {
     var SPD = speedPalette(), base = isBase(), light = design === 'fd';
@@ -784,7 +787,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
         c.strokeStyle = ink; c.lineWidth = 1;
         c.strokeRect(x + 0.5, y + 0.5, 155, 91);
         duo('車速', 'VEHICLE SPEED', x + 8, y + 10, 12, 10, ink, 'left');
-        txt('KM/H', right - 8, y + 10, fnt(11, NUM), ink, 'right');
+        txt(SPEED_UNIT, right - 8, y + 10, fnt(11, NUM), ink, 'right');
         c.strokeRect(x + 8.5, y + 78.5, 140, 9);
         c.fillStyle = ink;
         for (i = 1; i < 5; i++) c.fillRect(x + 8 + i * 28, y + 79, 1, 8);
@@ -805,13 +808,13 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
       c.strokeRect(x0 + 0.5, y + 0.5, width - 1, 79);
       c.fillStyle = SPD.off; c.fillRect(x0, y + 17, width, 1);
       duo('速度計', 'SPEEDOMETER', x0 + 7, y + 9, 11, 10, gold, 'left');
-      var step = vmax === 260 ? 20 : 30;
+      var step = MPH ? (vmax === 110 ? 10 : 20) : vmax === 260 ? 20 : 30;
       for (i = 0; i <= vmax; i += step) {
         var tick = x0 + 5 + Math.round(i / vmax * (width - 10 - lean));
         c.fillStyle = gold; c.fillRect(tick, mid + 21, 1, 4);
         txt(String(i), tick, mid + 32, fnt(10, NUM), gold, i === 0 ? 'left' : i === vmax ? 'right' : 'center');
       }
-      txt('MAX ' + vmax + ' KM/H', x0 + width - 7, y + 9, fnt(11, NUM), gold, 'right');
+      txt('MAX ' + vmax + ' ' + SPEED_UNIT, x0 + width - 7, y + 9, fnt(11, NUM), gold, 'right');
     }
     c.beginPath();
     for (i = 0; i < (base ? n : on); i++) {
@@ -928,7 +931,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     { k: 'design', zh: '儀表樣式', en: 'STYLE', opts: [['fc', FC.code], ['fd', FD.code]] },
     { k: 'status', zh: '狀態顯示', en: 'STATUS' },
     { k: 'bar', zh: '速度條', en: 'SPEED BAR' },
-    { k: 'vmax', zh: '速度上限', en: 'SPEED MAX', opts: [[0, '180'], [1, '260'], [2, '330']] },
+    { k: 'vmax', zh: '速度上限', en: 'SPEED MAX', opts: [[0, String(VMAXES[0])], [1, String(VMAXES[1])], [2, String(VMAXES[2])]] },
     { k: 'digits', zh: '數位車速', en: 'DIGITAL SPEED' },
     { k: 'heading', zh: '方位弧', en: 'HEADING' },
     { k: 'trail', zh: 'G 值軌跡', en: 'G TRAIL' },
@@ -1039,7 +1042,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     var sp = g(DB.speed), rp = g(DB.rpm), lo = g(DB.lon), la = g(DB.lat), gear = g(SM + 'TransmissionGearPosition');
     var bp = g(SM + 'BrakePressure'), yaw = g(SM + 'YawRate');
     return {
-      speed: sp === null ? 0 : Math.max(0, (sp - 10000) / 100),             // km/h
+      speed: sp === null ? 0 : Math.max(0, (sp - 10000) / 100) * (MPH ? 0.621371 : 1),   // km/h, or mph
       rpm: rp === null ? null : rp * 2,
       lon: lo === null ? 0 : (lo - 4000) / 1000, lat: la === null ? 0 : (la - 4000) / 1000,   // g, + = forward / left
       flow: g('trial.FuelMlH') === null ? null : g('trial.FuelMlH') / 1000,

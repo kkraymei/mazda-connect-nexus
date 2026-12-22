@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * libdlgfont.so: bigger, readable and Chinese-capable text for /jci/tools/jci-dialog.
- * It is preloaded only into the dialogs the HiCar probe stick shows (say.sh), and is
- * never installed on the unit.
+ * libdlgfont.so: readable, Chinese-capable text for /jci/tools/jci-dialog (this file) and the
+ * gauge's look (dlgskin.c). It is preloaded only into the dialogs our own scripts show: the
+ * sticks' (usb/dlg.sh) and the resident HiCar's (say.sh). The unit's own dialogs keep theirs.
  *
  * Why: jci-dialog draws with cairo's toy text API, cairo_select_font_face("Sans"). The
  * unit's cairo has FreeType but no fontconfig, so "Sans" resolves to cairo's built-in
@@ -20,18 +20,15 @@
  * If either font cannot be loaded, every call passes through unchanged.
  *
  * CPHUD_DLGFONT_SELFTEST=1: the constructor loads both fonts and exits at once
- * (0 = usable, 3 = not), so start.sh can choose Chinese or English text before the
+ * (0 and "dlgfont ok" on stdout = usable, 3 = not), so start.sh can choose Chinese or English text before the
  * first dialog appears.
  */
 #define _GNU_SOURCE
+#include "dlgskin.h"
 #include <dlfcn.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
-typedef struct _cairo cairo_t;
-typedef struct _cairo_font_face cairo_font_face_t;
-typedef struct { double x_bearing, y_bearing, width, height, x_advance, y_advance; } text_ext_t;
 
 static void *g_latin, *g_cjk;            /* cairo_font_face_t*, once loaded */
 static int g_tried, g_ok;
@@ -52,7 +49,7 @@ static const char *env_or(const char *name, const char *def)
     return v && *v ? v : def;
 }
 
-static int load_faces(void)
+int dlgfont_load(void)
 {
     static void *ft_h, *cairo_h;
     int (*ft_init)(void **);
@@ -83,7 +80,9 @@ static double scale(void)
 
 __attribute__((constructor)) static void selftest(void)
 {
-    if (getenv("CPHUD_DLGFONT_SELFTEST")) _exit(load_faces() ? 0 : 3);
+    if (!getenv("CPHUD_DLGFONT_SELFTEST")) return;
+    if (!dlgfont_load()) _exit(3);
+    _exit(write(1, "dlgfont ok\n", 11) == 11 ? 0 : 3);
 }
 
 static void set_face(cairo_t *cr, void *face)
@@ -91,6 +90,13 @@ static void set_face(cairo_t *cr, void *face)
     static void (*f)(cairo_t *, cairo_font_face_t *);
     if (!f) f = (void (*)(cairo_t *, cairo_font_face_t *))dlsym(RTLD_DEFAULT, "cairo_set_font_face");
     if (f) f(cr, face);
+}
+
+void dlgfont_size(cairo_t *cr, double size)
+{
+    static void (*real)(cairo_t *, double);
+    if (!real) real = (void (*)(cairo_t *, double))dlsym(RTLD_NEXT, "cairo_set_font_size");
+    if (real) real(cr, size);
 }
 
 /* Length of the run starting at s: ASCII bytes, or whole non-ASCII UTF-8 characters. */
@@ -107,32 +113,28 @@ static size_t run_len(const unsigned char *s, int *ascii)
     return n;
 }
 
-__attribute__((visibility("default")))
-void cairo_select_font_face(cairo_t *cr, const char *family, int slant, int weight)
+HOOK void cairo_select_font_face(cairo_t *cr, const char *family, int slant, int weight)
 {
     static void (*real)(cairo_t *, const char *, int, int);
-    if (load_faces()) { set_face(cr, g_latin); return; }
+    if (dlgskin_quiet(cr)) return;
+    if (dlgfont_load()) { set_face(cr, g_latin); return; }
     if (!real) real = (void (*)(cairo_t *, const char *, int, int))dlsym(RTLD_NEXT, "cairo_select_font_face");
     if (real) real(cr, family, slant, weight);
 }
 
-__attribute__((visibility("default")))
-void cairo_set_font_size(cairo_t *cr, double size)
+HOOK void cairo_set_font_size(cairo_t *cr, double size)
 {
-    static void (*real)(cairo_t *, double);
-    if (!real) real = (void (*)(cairo_t *, double))dlsym(RTLD_NEXT, "cairo_set_font_size");
-    if (real) real(cr, load_faces() ? size * scale() : size);
+    if (!dlgskin_size(cr, size)) dlgfont_size(cr, dlgfont_load() ? size * scale() : size);
 }
 
-__attribute__((visibility("default")))
-void cairo_show_text(cairo_t *cr, const char *utf8)
+void dlgfont_show(cairo_t *cr, const char *utf8)
 {
     static void (*real)(cairo_t *, const char *);
     const unsigned char *s = (const unsigned char *)utf8;
     char buf[512];
     if (!real) real = (void (*)(cairo_t *, const char *))dlsym(RTLD_NEXT, "cairo_show_text");
     if (!real) return;
-    if (!utf8 || !load_faces()) { real(cr, utf8); return; }
+    if (!utf8 || !dlgfont_load()) { real(cr, utf8); return; }
     while (*s) {
         int ascii; size_t n = run_len(s, &ascii);
         if (n >= sizeof buf) n = sizeof buf - 1;
@@ -144,8 +146,12 @@ void cairo_show_text(cairo_t *cr, const char *utf8)
     set_face(cr, g_latin);
 }
 
-__attribute__((visibility("default")))
-void cairo_text_extents(cairo_t *cr, const char *utf8, text_ext_t *e)
+HOOK void cairo_show_text(cairo_t *cr, const char *utf8)
+{
+    if (!dlgskin_text(cr, utf8)) dlgfont_show(cr, utf8);
+}
+
+void dlgfont_extents(cairo_t *cr, const char *utf8, text_ext_t *e)
 {
     static void (*real)(cairo_t *, const char *, text_ext_t *);
     const unsigned char *s = (const unsigned char *)utf8;
@@ -154,7 +160,7 @@ void cairo_text_extents(cairo_t *cr, const char *utf8, text_ext_t *e)
     char buf[512];
     if (!real) real = (void (*)(cairo_t *, const char *, text_ext_t *))dlsym(RTLD_NEXT, "cairo_text_extents");
     if (!real) return;
-    if (!utf8 || !load_faces()) { real(cr, utf8, e); return; }
+    if (!utf8 || !dlgfont_load()) { real(cr, utf8, e); return; }
     memset(e, 0, sizeof *e);
     while (*s) {
         int ascii; size_t n = run_len(s, &ascii);
@@ -176,4 +182,10 @@ void cairo_text_extents(cairo_t *cr, const char *utf8, text_ext_t *e)
     e->x_bearing = left; e->y_bearing = top;
     e->width = right - left; e->height = bottom - top;
     e->x_advance = x;
+}
+
+HOOK void cairo_text_extents(cairo_t *cr, const char *utf8, text_ext_t *e)
+{
+    if (dlgskin_quiet(cr)) memset(e, 0, sizeof *e);      /* the skin measures for itself */
+    else dlgfont_extents(cr, utf8, e);
 }

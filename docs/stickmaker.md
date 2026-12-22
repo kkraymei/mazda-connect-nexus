@@ -9,9 +9,11 @@
 - **命令行**（任何系统）：
 
   ```bash
-  python stickmaker --list --source out/bundle-au-0.3.12            # 看成品里有哪些功能、电脑上有哪些 U 盘
-  python stickmaker --source out/bundle-au-0.3.12 --target K: --features speedlimit,androidauto,iap2
-  python stickmaker --source out/bundle-au-0.3.12 --folder D:/stick-copy --features all
+  python stickmaker --list --source out/bundle-au-0.3.14            # 看成品里有哪些功能、电脑上有哪些 U 盘
+  python stickmaker --source out/bundle-au-0.3.14 --target K: --features speedlimit,androidauto,iap2
+  python stickmaker --source out/bundle-au-0.3.14 --folder D:/stick-copy --features all
+  python stickmaker --source out/bundle-au-0.3.14 --target K: --region na                 # 北美（左舵，英制）
+  python stickmaker --source out/bundle-au-0.3.14 --target K: --region eu --steering rhd  # 右舵的欧版车
   python stickmaker --verify K:                                       # 只校验一张已写好的 U 盘
   ```
 
@@ -34,6 +36,31 @@
      `stickmaker/settings.local.json`，不会进 git。
    - **配对记录**（可选）：已有的 `hichain.dat`，手机就不用重新输配对码。U 盘上已有的配对记录会自动保留。
 
+## 地区与左右舵
+
+澳洲版（`cmu150_ADR`）、欧版（`cmu150_EU`）和北美版（`cmu150_NA`）的 74.00.324A 固件里，补丁要改的文件
+（`sm.conf`、`blmjciaapa.so`、`aap_service`、`svcjcinavi.so`、`svcjciusbmgr.so` 等）逐字节相同（2026-12-23 用三份升级包核对），
+所以三个地区装同一套程序；地区只决定**本地化的几项**，制盘时在「功能开关」上方选：
+
+| 地区 | 固件 | 默认驾驶位 | 通行 | 距离单位 |
+|---|---|---|---|---|
+| `au` 澳洲 / 新西兰（默认） | `cmu150_ADR` | 右舵 | 靠左 | m / km |
+| `eu` 欧洲大陆 | `cmu150_EU` | 左舵 | 靠右 | m / km |
+| `uk` 英国 / 爱尔兰 | `cmu150_EU` | 右舵 | 靠左 | yd / mi |
+| `na` 北美 | `cmu150_NA` | 左舵 | 靠右 | ft / mi |
+
+「驾驶位」可单独改（`--steering rhd|lhd`，通行侧随之变；极少数左右舵与通行侧不对应时用 `--traffic`），「单位」也可单独改（`--units`）。
+这些设置写进 `cphud-au/region`、HiCar 的 `hicar.conf`（`traffic=`、`units=`）和仪表的 `cphud-gauge-trial/units`，影响：
+
+- **CarLife / HiCar 的导航上 HUD**：掉头画在哪一侧、环岛按顺时针还是逆时针出口，以及无单位的米数怎么折成 ft / yd / mi。
+  CarPlay 和 Android Auto 每个转向都带着通行侧和单位，不依赖这里。
+- **仪表盘**：北美和英国显示 mph（速度条上限 110 / 160 / 200），其余 km/h。
+- **车上的只读检查**：核对 U 盘地区与车机固件（`JCI_SW_FLAVOR`）、与车机出厂的 `LhdRhd` 是否一致；不一致只提示，不拒绝安装
+  （英国车用欧版固件，出厂是左舵，U 盘选「英国」时属正常）。地区会记进车上的安装记录。
+- 限速标志的数值和单位直接取自原厂导航，原厂显示什么 HUD 就显示什么。
+
+没有 `region` 文件的旧盘按澳洲处理，行为和以前完全一样。
+
 ## CN 版 悦联 G5（刷机盘，实验）
 
 支持 `KD5J-31-042.1`（4AMP 功放固件）和 `KD5T-31-042.1`（Bose 功放固件），**不可混刷**。按车机当前软件版本、零件号（KD5J / KD5T-669C0）和是否 Bose 音响选，**不要按车型选**，有一项对不上就不要刷。目前**无实车验证**，只有 CarLife 支持制盘安装，CarPlay/HiCar 仍为实验程序。
@@ -49,7 +76,7 @@
 命令行：
 
 ```bash
-python stickmaker --source out/bundle-au-0.3.12 --mode cn-install --firmware D:/AXELA-KD5J-31-42.1.zip --target K:
+python stickmaker --source out/bundle-au-0.3.14 --mode cn-install --firmware D:/AXELA-KD5J-31-42.1.zip --target K:
 python stickmaker --mode cn-restore --firmware D:/AXELA-KD5J-31-42.1.zip --target K:
 python stickmaker --mode cn-calibrate --arrows my-arrows.conf --target K:
 ```
@@ -62,17 +89,22 @@ CN 盘不写 `.up` 触发文件。原厂固件只在本机读取，不进成品�
   `cphud-au/logs/`（检查和录制记录）、`cphud-au/hicar/state/`（配对记录）、仪表的 `trial.log` 留在原处。
   确认新盘没问题后，可以自己删掉 `_cphud-old-*`。
 - 按勾选生成 `cphud-au/MD5SUMS`（安装器只认清单里的补丁）、`VERSION`、`auto_action`、HiCar 和 iAP2 各自的清单。
-- `VERSION` 形如 `au-0.3.12+sl.aa.ip-1a2b3c4d`：功能代号加内容哈希。功能或任何文件变了，版本号就变，车机才会重新安装；完全相同的盘再插不会重复安装。
+- `VERSION` 形如 `au-0.3.14+sl.aa.ip-1a2b3c4d`：功能代号加内容哈希。功能或任何文件变了，版本号就变，车机才会重新安装；完全相同的盘再插不会重复安装。
 - 生成两个 `.up` 触发文件（车机更新扫描程序据此启动 U 盘上的 `t`）。
 - 最后写 `cphud-stick.json`（写了什么、各文件 SHA-256），并逐个读回比对。
 
 ## 功能清单 features.json
 
 每个功能列出它在 U 盘上的文件（`files`）和补丁库（`shims`）。成品来源里缺文件的功能自动变为不可用；
-`modes` 限定能用的安装方式。新增功能时，只要在这里加一项、并让 `tools/build_bundle.sh` 把文件放进成品包。
+`optional` 里的文件有就复制，缺了也不影响该功能可用；`modes` 限定能用的安装方式。新增功能时，只要在这里加一项、并让 `tools/build_bundle.sh` 把文件放进成品包。
 
 ## 以后的打包和跨平台
 
 - 界面（`cphud_stick/gui.py`）、磁盘检测（`drives.py`）和制盘逻辑（`core.py`）分开；`core.py` 不依赖任何界面或系统接口。
 - 想要免安装 Python 的单个 exe / app，可以用 PyInstaller：`pyinstaller --onefile --windowed --add-data "features.json;." __main__.py`（macOS 用 `:` 分隔）。
 - macOS 和 Linux 的磁盘检测已有基础实现（`diskutil` / `/proc/mounts`），尚未在真机上测试。
+
+## 弹窗样式
+
+U 盘脚本自己的提示用仪表的 EVA 风格（`cphud-au/libdlgfont.so`，源码 `au/hicar/dlgskin.c`）。样式写在 U 盘的 `cphud-au/dialog_skin`：
+`fc`（暗红，默认）、`fd`（白蓝）或 `off`（只换字体）。原厂自己的弹窗不变，车机上也不装任何东西；库自检不过或画图出错时用原版弹窗。

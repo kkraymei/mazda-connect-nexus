@@ -16,14 +16,17 @@ HERE=$(cd "$(dirname "$0")" && pwd -P)
 ACTION=${1:-probe}
 DLG=$R/jci/tools/jci-dialog
 TITLE="CarPlay HUD (AU)"
+dlg_run() { "$DLG" "$@"; }         # the stock dialog, when dlg.sh is not on the stick
+if [ -f "$HERE/dlg.sh" ]; then . "$HERE/dlg.sh"; dlg_setup "$HERE"; fi
 
+# Notes stay short: what happened, what to do. Details go to the log.
 say() {  # say <seconds> <text>
     if [ -n "$R" ]; then           # offline test: record the text, do not wait
-        "$DLG" --info --title="$TITLE" --text="$2" --no-cancel
+        dlg_run --info --title="$TITLE" --text="$2" --no-cancel
         return
     fi
     killall -q jci-dialog 2>/dev/null
-    "$DLG" --info --title="$TITLE" --text="$2" --no-cancel &
+    dlg_run --info --title="$TITLE" --text="$2" --no-cancel &
     sleep "$1"
     killall -q jci-dialog 2>/dev/null
 }
@@ -41,7 +44,7 @@ if [ "$ACTION" = probe ] || [ "$ACTION" = auto-install ] || [ "$ACTION" = auto-u
     if [ "$up" -lt "$min" ]; then
         WAITED=$((min - up))
         # [2026-12-14] The only start-up note: the "check started" note is skipped after this one.
-        say 4 "USB stick found. The read-only check starts in $WAITED s,\nonce the unit has finished starting. No tap needed."
+        say 4 "Read-only check starts in $WAITED s."
         [ -z "$R" ] && [ "$WAITED" -gt 4 ] && sleep $((WAITED - 4))
     fi
 fi
@@ -59,7 +62,7 @@ fi
 # External touch, not ': >': a failed redirection on a special builtin makes
 # a POSIX shell exit on the spot, which would skip the error dialog.
 if ! touch "$HERE/.write-test" 2>/dev/null; then
-    say 20 "ERROR: cannot write to the USB stick.\nMount: ${STICK_MNT:-unknown}\nNothing was run."
+    say 20 "ERROR: cannot write to USB stick.\nMount: ${STICK_MNT:-unknown}"
     exit 3
 fi
 rm -f "$HERE/.write-test"
@@ -203,7 +206,7 @@ case "$ACTION" in
     auto-install|auto-uninstall)
         want=${ACTION#auto-}
         if [ -f "$AUTO_FAILED" ]; then
-            say 8 "Automatic $want did not run: an earlier attempt failed.\nSee the logs on the USB stick. Running the read-only check."
+            say 8 "Automatic $want skipped: earlier attempt failed.\nLogs are on the USB stick."
             ACTION=probe
         elif [ "$want" = install ] && installed_now && \
              [ "$(state_get version)" = "$(cat "$HERE/VERSION" 2>/dev/null)" ] && \
@@ -212,7 +215,7 @@ case "$ACTION" in
         elif [ "$want" = install ] && installed_now; then
             AUTO=install; UPDATE=1 # an older version (or no iAP2 hook yet): update it
         elif [ "$want" = uninstall ] && ! installed_now && ! iap2_installed; then
-            say 6 "The CarPlay HUD patch is not installed (nothing to remove).\nRunning the read-only check."
+            say 6 "Not installed: nothing to remove."
             ACTION=probe
         else
             AUTO=$want
@@ -222,11 +225,10 @@ if [ -n "$AUTO" ]; then
     # Countdown with a way out that needs no touch: pull the stick.
     secs=$(tr -cd '0-9' 2>/dev/null < "$HERE/auto_countdown"); secs=${secs:-20}
     [ "$AUTO" = install ] && verb=INSTALLED || verb=REMOVED
-    [ "$UPDATE" = 1 ] && verb="UPDATED to $(cat "$HERE/VERSION" 2>/dev/null)"
-    iap2_on_stick && verb="$verb (with iAP2 capture)"
+    [ "$UPDATE" = 1 ] && verb=UPDATED     # no version here: jci-dialog cuts a line after 63 bytes
     left=$secs
     while [ "$left" -gt 0 ]; do
-        say 5 "The CarPlay HUD patch will be $verb in $left s.\nTo cancel: pull out the USB stick now.\nWhen done, the unit restarts by itself."
+        say 5 "HUD patch will be $verb in $left s.\nRestarts when done.\nPull out the USB stick to cancel."
         stick_here || exit 0       # cancelled: nothing was changed
         left=$((left - 5))
     done
@@ -286,7 +288,7 @@ case "$ACTION" in
         if [ "$WAITED" -gt 0 ]; then
             [ -z "$R" ] && sleep 5
         else
-            say 5 "Read-only check started automatically.\nNothing on the unit is changed. No tap needed."
+            say 5 "Read-only check started."
         fi
         sh "$HERE/probe.sh" "$LOG" > "$LOG/run.log" 2>&1; rc=$?
         write_result               # on the stick before recording starts
@@ -306,7 +308,7 @@ case "$ACTION" in
                 cp "$HERE/touchfix" "$TF_BIN" 2>/dev/null && chmod 755 "$TF_BIN" &&
                     "$TF_BIN" --delay-ms 200 --wait-s 60 --log "$TF_LOG" < /dev/null > /dev/null 2>&1 &
                 echo "touchfix trial: started" >> "$LOG/run.log"
-                say 4 "Touch fix trial started (in memory, until restart).\nTry tapping the screen."
+                say 4 "Touch fix trial started.\nTry tapping the screen."
             fi
         fi
         # Touch / Wi-Fi / display diagnostics (read-only). cphud-au/touch_seconds (0 = skip test).
@@ -334,7 +336,7 @@ case "$ACTION" in
         if [ "$tsecs" -gt 0 ]; then
             sh "$HERE/diag.sh" touch "$LOG/diag" "$tsecs" >> "$LOG/run.log" 2>&1 &
             tpid=$!
-            say 4 "Touch test ($tsecs s): tap the screen 3 times now,\nwith pauses between taps. Nothing is changed."
+            say 4 "Touch test ($tsecs s):\ntap the screen 3 times, with pauses."
             wait "$tpid"
             say 3 "Touch test done."
         fi
@@ -343,7 +345,7 @@ case "$ACTION" in
         # only, nothing is stored. On when cphud-au/lane_test is 1 and hudlane is here.
         if [ "$(tr -cd '0-9' 2>/dev/null < "$HERE/lane_test")" = 1 ] && [ -f "$HERE/hudlane" ]; then
             if wait_parked "${CPHUD_PARK_WAIT:-120}"; then
-                say 8 "HUD lane test (about 1 min). Stay parked and watch the HUD:\nnote which steps show lane arrows under the big arrow.\nThe step name is shown on the street line."
+                say 8 "HUD lane test (about 1 min): stay parked.\nNote which steps show lane arrows on the HUD."
                 HL_BIN=$R/tmp/cphud-hudlane
                 mkdir -p "$R/tmp"
                 if cp "$HERE/hudlane" "$HL_BIN" 2>/dev/null && chmod 755 "$HL_BIN"; then
@@ -366,8 +368,7 @@ case "$ACTION" in
         # No recording: tell a waiting gauge (combo/gauge-after-hud.sh) that the check is over.
         [ "$secs" -gt 0 ] || : > "$LOG/check-done"
         if [ "$secs" -gt 0 ]; then
-            mins=$(( (secs + 59) / 60 ))
-            say 3 "Recording vehicle signals (listen only).\nSaved every $mins min. Unplug the USB stick to stop."
+            say 3 "Recording vehicle signals.\nUnplug the USB stick to stop."
             LAST=/tmp/cphud-au-last.$$
             : > "$LAST"
             CPHUD_STICK_MNT=$STICK_MNT sh "$HERE/signals.sh" "$LOG/signals" "$secs" continuous 2>/dev/null |
@@ -386,7 +387,7 @@ case "$ACTION" in
                            # [2026-12-14] Only the first part is announced (recording works), and not
                            # while the gauge trial is up: say() closes every dialog, the gauge's too.
                            [ "$a" = 1 ] && [ ! -d "$R/tmp/cphud-gauge-trial" ] &&
-                               say 1 "Saved part $a ($(( (b + 30) / 60 )) min recorded)" ;;
+                               say 1 "Saved part $a ($(( (b + 30) / 60 )) min)" ;;
                 esac
             done
             sig=$(cat "$LAST" 2>/dev/null)
@@ -395,8 +396,8 @@ case "$ACTION" in
         fi
         ;;
     install|uninstall)
-        [ "$ACTION" = install ] && say 3 "Installing...\nDo not switch off or remove the USB stick." \
-                                || say 3 "Removing...\nDo not switch off or remove the USB stick."
+        [ "$ACTION" = install ] && say 3 "Installing...\nKeep power on and USB stick in." \
+                                || say 3 "Removing...\nKeep power on and USB stick in."
         [ "$ACTION" = install ] && sh "$HERE/probe.sh" "$LOG/probe-before" > /dev/null 2>&1
         hicar_copy_logs "$LOG/hicar"   # before the restart wipes them (an update or a removal)
         # Run the installer from a RAM copy, so a stick pulled now cannot cut a
@@ -404,7 +405,7 @@ case "$ACTION" in
         S=$R/tmp/cphud-au-run
         rm -rf "$S"; mkdir -p "$S"
         for f in common.sh install.sh uninstall.sh "$SO_NAME" "$NAVI_SO_NAME" \
-                 "$AA_SO_NAME" "$AAS_SO_NAME" "$UM_SO_NAME" "$AA_CONF_NAME" MD5SUMS VERSION; do
+                 "$AA_SO_NAME" "$AAS_SO_NAME" "$UM_SO_NAME" "$AA_CONF_NAME" MD5SUMS VERSION region; do
             [ -f "$HERE/$f" ] && cp "$HERE/$f" "$S/"
         done
         # [14] the resident HiCar folder (install.sh looks for $HERE/hicar): without it the RAM
@@ -444,15 +445,21 @@ if ! write_result && [ "$ACTION" = probe ]; then
     # written. Everything up to the last "Saved part" note is on the stick.
     n_saved=0; t_saved=0
     [ -n "${saved:-}" ] && { set -- $saved; n_saved=$1; t_saved=$2; }
-    say 4 "Recording stopped (USB stick removed).\n$n_saved part(s) saved, $(( (t_saved + 30) / 60 )) min."
+    say 4 "Recording stopped.\n$n_saved part(s) saved, $(( (t_saved + 30) / 60 )) min."
     exit 0
 fi
 
-text=$(sed 's/$/\\n/' "$LOG/RESULT.txt" 2>/dev/null | tr -d '\n')
-# Never show an empty dialog: say what we know even if the result file is missing.
-[ -n "$text" ] || text="$status $ACTION\n(result file could not be written)\nfirmware: $fw"
+# The full result (firmware, counts) is in RESULT.txt; the note has the outcome only. A failure keeps
+# its reason and the log folder.
+if [ "$rc" -eq 0 ]; then
+    case "$ACTION" in install) text="Installed." ;; uninstall) text="Removed." ;; *) text="Check OK." ;; esac
+else
+    text="ERROR: $ACTION failed (exit $rc)."
+    [ -z "$first" ] || text="$text\n$(echo "$first" | sed 's/$/\\n/' | tr -d '\n' | sed 's/\\n$//')"
+    text="$text\nLog: logs/$(basename "$LOG")"
+fi
 if [ "$rc" -eq 0 ] && [ "$ACTION" != probe ]; then
-    say 12 "${text}\nThe unit restarts now."
+    say 12 "${text}\nRestarting now."
     sync
     if [ -n "$R" ]; then : > "$R/tmp/rebooted"; else reboot; fi
 else

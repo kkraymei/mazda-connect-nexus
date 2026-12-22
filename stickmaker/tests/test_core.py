@@ -134,6 +134,51 @@ class CoreTest(unittest.TestCase):
             f.write(b"x")
         self.assertEqual(core.verify(stick, log=lambda m: None), 1)
 
+    def region_of(self, plan):
+        return dict(l.split("=", 1) for l in plan.read("cphud-au/region").decode().splitlines() if "=" in l)
+
+    def test_region_defaults(self):
+        want = {"au": ("rhd", "left", "metric"), "eu": ("lhd", "right", "metric"),
+                "uk": ("rhd", "left", "uk"), "na": ("lhd", "right", "imperial")}
+        for region, (st, tr, un) in want.items():
+            r = self.region_of(self.plan(region=region))
+            self.assertEqual((r["region"], r["steering"], r["traffic"], r["units"]), (region, st, tr, un), region)
+
+    def test_default_is_au_rhd(self):
+        r = self.region_of(self.plan())
+        self.assertEqual((r["region"], r["steering"], r["traffic"], r["units"]), ("au", "rhd", "left", "metric"))
+
+    def test_steering_override_follows_to_traffic(self):
+        p = self.plan(region="eu", steering="rhd")           # a right-hand-drive car on the EU firmware
+        r = self.region_of(p)
+        self.assertEqual((r["steering"], r["traffic"]), ("rhd", "left"))
+        self.assertTrue(any("驾驶位" in n or "右舵" in n for n in p.notes))
+        r = self.region_of(self.plan(region="na", steering="rhd", traffic="right"))   # explicit traffic wins
+        self.assertEqual((r["steering"], r["traffic"]), ("rhd", "right"))
+
+    def test_region_reaches_hicar_conf_and_gauge(self):
+        p = self.plan(feats=("hicar", "gauge"), region="na")
+        conf = p.read("cphud-au/hicar/hicar.conf").decode()
+        self.assertIn("\ntraffic=right\n", conf)
+        self.assertIn("\nunits=imperial\n", conf)
+        self.assertEqual(p.read("cphud-gauge-trial/units"), b"mph\n")
+        p = self.plan(feats=("hicar", "gauge"), region="au")
+        self.assertIn("\ntraffic=left\n", p.read("cphud-au/hicar/hicar.conf").decode())
+        self.assertEqual(p.read("cphud-gauge-trial/units"), b"kmh\n")
+        self.assertEqual(self.plan(feats=("gauge",), region="uk").read("cphud-gauge-trial/units"), b"mph\n")
+
+    def test_region_changes_version(self):
+        self.assertNotEqual(self.plan(region="au").version, self.plan(region="na").version)
+
+    def test_bad_region_refused(self):
+        for kw in ({"region": "xx"}, {"steering": "mid"}, {"units": "furlong"}, {"traffic": "up"}):
+            with self.assertRaises(core.StickError, msg=str(kw)):
+                self.plan(**kw)
+
+    def test_uninstall_stick_still_marked(self):
+        r = self.region_of(self.plan(mode="auto-uninstall", region="na"))
+        self.assertEqual(r["region"], "na")
+
     def test_up_names_decode(self):
         name = core.up_name("sh /mnt/sd[abcd]1/t")
         codes = name.split("sprintf(s,")[1].split(")")[0]

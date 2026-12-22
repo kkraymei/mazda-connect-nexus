@@ -36,6 +36,31 @@ PROGRAM_ROOT_FILES = ("t", "tweaks.sh", "jci-autoupdate", "gauge.sh", "gauge-aft
 PROGRAM_DIRS = ("cphud-au", "cphud-gauge-trial", "cphud-cn")
 
 
+# Regions a stick can be made for. The three CMU150 packages (ADR = Australia, EU, NA) carry
+# byte-identical patch targets, so the program is the same; the region only sets what is
+# local: the steering side, from it the traffic side (CarLife / HiCar U-turns and roundabouts), the
+# distance units of sources that give bare metres, and the gauge's speed unit. "flavor" is
+# JCI_SW_FLAVOR of the unit's firmware, which the on-unit check compares with.
+REGIONS = {
+    "au": {"name": "澳洲 / 新西兰", "flavor": "cmu150_ADR", "steering": "rhd", "units": "metric"},
+    "eu": {"name": "欧洲大陆", "flavor": "cmu150_EU", "steering": "lhd", "units": "metric"},
+    "uk": {"name": "英国 / 爱尔兰", "flavor": "cmu150_EU", "steering": "rhd", "units": "uk"},
+    "na": {"name": "北美", "flavor": "cmu150_NA", "steering": "lhd", "units": "imperial"},
+}
+STEERINGS = {"rhd": "右舵（驾驶位在右）", "lhd": "左舵（驾驶位在左）"}
+UNITS = {"metric": "公制（m / km）", "imperial": "英制（ft / mi）", "uk": "英国（yd / mi）"}
+
+
+def region_defaults(region):
+    r = REGIONS[region]
+    return r["steering"], r["units"]
+
+
+def traffic_side(steering):
+    """Right-hand drive cars drive on the left (AU, NZ, UK, IE, JP ...), left-hand drive on the right."""
+    return "left" if steering == "rhd" else "right"
+
+
 class StickError(Exception):
     """A problem the user has to fix (shown as is)."""
 
@@ -112,7 +137,11 @@ class Source:
 
 class Options:
     def __init__(self, mode="auto-install", features=(), gps=False, bt_address="",
-                 pairing_file="", countdown=None):
+                 pairing_file="", countdown=None, region="au", steering="", units="", traffic=""):
+        self.region = region or "au"
+        self.steering = steering        # "" = the region's usual side
+        self.units = units              # "" = the region's usual units
+        self.traffic = traffic          # "" = from the steering side
         self.mode = mode
         self.features = set(features) | {"core"}
         self.gps = gps
@@ -129,6 +158,7 @@ class Plan:
         self.version = ""
         self.features = []
         self.notes = []
+        self.region = {}
 
     def add_copy(self, rel, src_path):
         self.files[rel] = ("copy", src_path)
@@ -176,6 +206,14 @@ def check_options(source, opt):
     unknown = opt.features - set(feats["by_id"])
     if unknown:
         raise StickError("未知功能：%s" % ", ".join(sorted(unknown)))
+    if opt.region not in REGIONS:
+        raise StickError("未知地区：%s（可选 %s）" % (opt.region, " / ".join(REGIONS)))
+    if opt.steering and opt.steering not in STEERINGS:
+        raise StickError("驾驶位应为 rhd（右舵）或 lhd（左舵）：%s" % opt.steering)
+    if opt.units and opt.units not in UNITS:
+        raise StickError("单位应为 %s：%s" % (" / ".join(UNITS), opt.units))
+    if opt.traffic and opt.traffic not in ("left", "right"):
+        raise StickError("通行侧应为 left 或 right：%s" % opt.traffic)
     if opt.bt_address and not BT_RE.match(opt.bt_address):
         raise StickError("车机蓝牙地址格式应为 AA:BB:CC:DD:EE:FF")
     if opt.pairing_file and not os.path.isfile(opt.pairing_file):
@@ -194,6 +232,9 @@ def make_plan(source, opt):
             continue                                   # removal needs only the scripts
         for rel in ft.get("files", []):
             plan.add_copy(rel, source.path(rel))
+        for rel in ft.get("optional", []):             # sources from before these files work without them
+            if source.has(rel):
+                plan.add_copy(rel, source.path(rel))
         if install_capable or (opt.mode == "auto-uninstall" and ft["id"] == "iap2"):
             for rel in ft.get("shims", []):
                 plan.add_copy(rel, source.path(rel))
@@ -203,9 +244,26 @@ def make_plan(source, opt):
     # The unit's update scanner only looks at a stick with this file (plus the .up triggers).
     plan.add_data("jci-autoupdate", "\n")
 
+    # Region: steering side, traffic side and units (cphud-au/region, read by the on-unit check, the
+    # HiCar daemon through hicar.conf, and the gauge).
+    steering = opt.steering or region_defaults(opt.region)[0]
+    units = opt.units or region_defaults(opt.region)[1]
+    traffic = opt.traffic or traffic_side(steering)
+    plan.region = {"region": opt.region, "steering": steering, "traffic": traffic, "units": units}
+    plan.add_data("cphud-au/region", "# made by the stick maker: %s\n%s" % (
+        REGIONS[opt.region]["name"], "".join("%s=%s\n" % kv for kv in plan.region.items())))
+    if opt.steering and opt.steering != region_defaults(opt.region)[0]:
+        plan.notes.append("%s通常是%s，这张盘按%s做。" % (
+            REGIONS[opt.region]["name"], STEERINGS[region_defaults(opt.region)[0]].split("（")[0],
+            STEERINGS[steering].split("（")[0]))
+    if traffic != traffic_side(steering):
+        plan.notes.append("通行侧与驾驶位不对应（%s + %s通行），请确认。" % (STEERINGS[steering].split("（")[0], traffic))
+
     # HiCar: the unit's BT address and an optional pairing record, both personal, never in the source.
     if "hicar" in plan.features and install_capable:
         conf = plan.read("cphud-au/hicar/hicar.conf").decode("utf-8")
+        conf = conf.rstrip("\n") + "\n# added by the stick maker (region: %s)\ntraffic=%s\nunits=%s\n" % (
+            opt.region, traffic, units)
         if opt.bt_address:
             conf = conf.rstrip("\n") + "\n# added by the stick maker (this car's BT address)\nbt=%s\n" % opt.bt_address.upper()
         else:
@@ -226,6 +284,7 @@ def make_plan(source, opt):
     # Gauge: the combo marker makes the root t start it after the check (gauge-after-hud.sh).
     if "gauge" in plan.features:
         plan.add_data("cphud-combo", "HUD + gauge, made by the stick maker\n")
+        plan.add_data("cphud-gauge-trial/units", "mph\n" if units in ("imperial", "uk") else "kmh\n")
 
     # iAP2 hook: its own version and sums (its installer checks them).
     if "iap2" in plan.features:

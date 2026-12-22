@@ -106,6 +106,21 @@ fail() { echo "FAIL  $*"; N_FAIL=$((N_FAIL + 1)); }
 fw_version() { grep '^JCI_SW_VER=' "$VERSION_INI" 2>/dev/null | cut -d'"' -f2; }
 fw_flavor()  { grep '^JCI_SW_FLAVOR=' "$VERSION_INI" 2>/dev/null | cut -d'"' -f2; }
 
+# [0.3.14] Region. The stick maker writes cphud-au/region (key=value lines: region = au|eu|uk|na,
+# steering = rhd|lhd, traffic = left|right, units = metric|imperial|uk). A stick without the file is
+# the AU stick of before: nothing in it changes. The firmware flavor says which package the unit
+# runs (cmu150_ADR, _EU, _NA; the three carry byte-identical patch targets, checked 2026-12-23).
+region_get() { sed -n "s/^$1=//p" "$HERE/region" 2>/dev/null | tail -1 | tr -d '\r '; }
+flavor_region() { case "$1" in cmu150_ADR) echo au ;; cmu150_EU) echo eu ;; cmu150_NA) echo na ;; esac; }
+# The factory default of the unit's own steering setting (LhdRhd: 1 = left-hand drive, 2 = right-hand
+# drive; read from the settings file, not from the running unit). Prints lhd, rhd or nothing.
+factory_steering() {
+    case $(sed -n 's/.*key="LhdRhd"[^>]*value="\([0-9]*\)".*/\1/p' \
+        "$R/jci/settings/configurations/blm_settings-system.xml" 2>/dev/null | head -1) in
+        1) echo lhd ;; 2) echo rhd ;;
+    esac
+}
+
 # Which sm config the unit boots (same probe as /usr/bin/autostart).
 # Sets CONF, OTHER, BOARD_TYPE. Runs the board probe once per script: it reads
 # GPIOs and sleeps 1 s per retry when they are unreadable.
@@ -225,6 +240,29 @@ navi_ok() {
     return 0
 }
 
+# Region of the stick against the unit (report only: a wrong region changes nothing but the units
+# and the traffic side of CarLife / HiCar guidance, so it is a WARN, never a FAIL).
+region_check() {
+    _fl=$(fw_flavor); _fr=$(flavor_region "$_fl")
+    _sr=$(region_get region); _ss=$(region_get steering); _fs=$(factory_steering)
+    [ -n "$_sr" ] || { [ -z "$_fr" ] || pass "region $_fr (unit $_fl; stick has no region file: AU defaults)"; return 0; }
+    _eu=$_sr; [ "$_eu" = uk ] && _eu=eu
+    if [ -z "$_fr" ]; then
+        warn "unit flavor '${_fl:-unknown}' is not one of cmu150_ADR / _EU / _NA (stick region: $_sr)"
+    elif [ "$_eu" != "$_fr" ]; then
+        warn "stick is for region $_sr but this unit is $_fl ($_fr): units and traffic side follow the stick"
+    else
+        pass "region $_sr: steering $_ss, $(region_get traffic) traffic, $(region_get units) units (unit $_fl)"
+    fi
+    if [ -n "$_fs" ] && [ -n "$_ss" ] && [ "$_fs" != "$_ss" ]; then
+        case "$_sr" in
+            uk) pass "steering: stick $_ss, unit factory default $_fs (normal for a UK / Ireland car)" ;;
+            *)  warn "steering: stick $_ss, but the unit's factory default is $_fs" ;;
+        esac
+    fi
+    return 0
+}
+
 # Read-only compatibility checks. Prints PASS/WARN/FAIL lines and leaves
 # N_FAIL / N_WARN set. Used by probe.sh (report only) and install.sh (gate).
 preflight() {
@@ -238,6 +276,7 @@ preflight() {
         "") fail "cannot read firmware version from /jci/version.ini" ;;
         *) fail "firmware $v: this package is only for $WANT_VER" ;;
     esac
+    region_check
 
     pick_conf
     pass "active sm config: $CONF (get_board_type.sh=${BOARD_TYPE:-n/a})"

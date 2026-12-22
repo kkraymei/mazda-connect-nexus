@@ -36,6 +36,19 @@ hud_out_log_fn g_log;
 Frame g_last;
 bool g_have_last, g_failed;
 long g_frames;
+int g_units = kHudUnitsMetric;
+
+// The stick's region, exported by hicard.sh from hicar.conf: CPHUD_TRAFFIC=left|right
+// (CarLife U-turns and roundabouts) and CPHUD_UNITS=metric|imperial|uk (bare metres
+// from CarLife / HiCar). Unset: the build's default (AU: left, metric).
+void apply_region()
+{
+    const char *t = getenv("CPHUD_TRAFFIC");
+    if (t && !strcmp(t, "left")) hud_carlife::set_left_hand_traffic(true);
+    else if (t && !strcmp(t, "right")) hud_carlife::set_left_hand_traffic(false);
+    const char *u = getenv("CPHUD_UNITS");
+    if (u && *u) g_units = hud_units_from_name(u);
+}
 
 void say(const char *fmt, ...)
 {
@@ -86,6 +99,7 @@ extern "C" int hud_out_open(const char *bus, hud_out_log_fn log)
 {
     g_log = log;
     if (g_conn) return 0;
+    apply_region();
     if (g_failed) return -1;
     if (!bus || !*bus) bus = getenv("JCI_SERVICE_BUS");
     if (!bus || !*bus) bus = kServiceBusFallback;
@@ -108,7 +122,9 @@ extern "C" int hud_out_open(const char *bus, hud_out_log_fn log)
     }
     dbus_error_free(&e);
     g_have_last = false;
-    say("HUD output on %s (GuidanceChangedForHUD, as Android Auto)", bus);
+    say("HUD output on %s (GuidanceChangedForHUD, as Android Auto; %s-hand traffic, %s)", bus,
+        hud_carlife::left_hand_traffic() ? "left" : "right",
+        g_units == kHudUnitsImperial ? "ft/mi" : g_units == kHudUnitsUk ? "yd/mi" : "m/km");
     return 0;
 }
 
@@ -118,7 +134,7 @@ static void guidance(uint32_t glyph, const char *road, int32_t meters)
     memset(&f, 0, sizeof f);
     f.glyph = glyph;
     uint8_t unit = 0;
-    meters_to_hud(meters, &f.dist_x10, &unit);
+    meters_to_hud_units(meters, g_units, &f.dist_x10, &unit);
     f.unit = unit;
     if (hud_text::au_road_label(road ? road : "", f.road, sizeof f.road) == 0) { f.road[0] = ' '; f.road[1] = 0; }
     emit(f);

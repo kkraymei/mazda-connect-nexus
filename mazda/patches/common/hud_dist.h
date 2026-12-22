@@ -43,4 +43,50 @@ inline void meters_to_hud(int32_t meters, int32_t *dist_x10, uint8_t *mazda_unit
     }
 }
 
+// The units a region shows (the stick's units= in hicar.conf -> CPHUD_UNITS). Only
+// sources that give bare metres (CarLife, HiCar) use them; CarPlay and Android Auto
+// send their own unit.
+enum HudUnits : int {
+    kHudUnitsMetric   = 0,   // m, then km (AU, EU, CN ...)
+    kHudUnitsImperial = 1,   // ft, then mi (US)
+    kHudUnitsUk       = 2,   // yd, then mi (UK)
+};
+
+// Metres to the HUD form in the given units. Imperial and UK switch to miles at a
+// tenth of a mile (528 ft / 176 yd), as Google Maps does in the US; below that the
+// feet / yards are quantized like metres.
+inline void meters_to_hud_units(int32_t meters, int units, int32_t *dist_x10, uint8_t *mazda_unit)
+{
+    if (units != kHudUnitsImperial && units != kHudUnitsUk) {
+        meters_to_hud(meters, dist_x10, mazda_unit);
+        return;
+    }
+    if (meters < 0) meters = 0;
+    if (meters > 10000000) meters = 10000000;
+    const bool uk = units == kHudUnitsUk;
+    const uint8_t small_unit = uk ? 4 : 5;                       // Mazda: 4 = yd, 5 = ft
+    const int64_t small_x10 = uk ? (int64_t)meters * 109361 / 10000   // yd * 10
+                                 : (int64_t)meters * 328084 / 10000;  // ft * 10
+    const int32_t tenth_mile_x10 = uk ? 1760 : 5280;
+    if (small_x10 < tenth_mile_x10) {
+        const int32_t q = quantize_dist_x10((int32_t)small_x10, small_unit);
+        if (q < tenth_mile_x10) {
+            *mazda_unit = small_unit;
+            *dist_x10 = q;
+            return;
+        }
+    }
+    *mazda_unit = 2;                                             // mi * 10, rounded
+    *dist_x10 = (int32_t)(((int64_t)meters * 10 + 804) / 1609);
+}
+
+// "metric" / "imperial" / "uk" (anything else: metric).
+inline int hud_units_from_name(const char *s)
+{
+    if (!s) return kHudUnitsMetric;
+    if (s[0] == 'i') return kHudUnitsImperial;                   // imperial
+    if (s[0] == 'u' && s[1] == 'k') return kHudUnitsUk;          // uk
+    return kHudUnitsMetric;
+}
+
 #endif  // LIBPATCH_COMMON_HUD_DIST_H

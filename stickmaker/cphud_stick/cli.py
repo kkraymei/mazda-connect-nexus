@@ -27,6 +27,12 @@ def parse(argv):
     p.add_argument("--firmware", default="", help="CN：车主自己的原厂固件（含 svp.bin 等的文件夹或 zip）")
     p.add_argument("--arrows", default="", help="CN：随盘带上的 arrows.conf（箭头表覆盖）")
     p.add_argument("--sweep", type=int, default=4, help="CN 校准：每个箭头显示的秒数")
+    p.add_argument("--region", default=None, choices=sorted(core.REGIONS),
+                   help="地区：au 澳洲/新西兰（默认）| eu 欧洲大陆 | uk 英国/爱尔兰 | na 北美")
+    p.add_argument("--steering", default="", choices=["", "rhd", "lhd"],
+                   help="驾驶位：rhd 右舵 | lhd 左舵（不填：按地区，au/uk 右舵，eu/na 左舵）")
+    p.add_argument("--units", default="", choices=["", "metric", "imperial", "uk"], help="距离单位（不填：按地区）")
+    p.add_argument("--traffic", default="", choices=["", "left", "right"], help="通行侧（不填：右舵靠左，左舵靠右）")
     p.add_argument("--features", default="default",
                    help="逗号分隔的功能 id；all = 成品中全部可用的；default = 默认组合")
     p.add_argument("--gps", action="store_true", help="诊断录制时同时记录 GPS 轨迹")
@@ -75,7 +81,12 @@ def main(argv):
         else:
             ids = [x.strip() for x in a.features.split(",") if x.strip()]
         bt = a.bt if a.bt is not None else settings.load().get("bt_address", "")
-        plan = core.make_plan(source, core.Options(a.mode, ids, a.gps, bt, a.pairing, a.countdown))
+        region = a.region or settings.load().get("region", "au")
+        plan = core.make_plan(source, core.Options(a.mode, ids, a.gps, bt, a.pairing, a.countdown,
+                                                   region, a.steering, a.units, a.traffic))
+        r = plan.region
+        print("地区：%s · %s · %s通行 · %s" % (core.REGIONS[region]["name"], core.STEERINGS[r["steering"]].split("（")[0],
+                                           "左" if r["traffic"] == "left" else "右", core.UNITS[r["units"]]))
         for n in plan.notes:
             print("注意：" + n)
         print("版本 %s，功能 %s，%d 个文件，%.1f MB" % (plan.version, ",".join(plan.features), len(plan.files),
