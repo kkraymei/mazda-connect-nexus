@@ -1,0 +1,16 @@
+init id=0x18000
+frame 02 72 62 02 00 00
+frame 02 72 5c 02 00 07
+frame 02 72 5e 03 00 5e 01
+frame 02 72 5c 02 00 00
+frame 02 72 5e 03 00 00 00
+frame 02 72 5d 09 00 00 00 00 00 00 00 00 00
+frame 02 72 5c 02 00 03
+frame 02 72 5e 03 00 f4 01
+frame 02 72 5c 02 00 00
+frame 02 72 5e 03 00 00 00
+frame 02 72 5c 02 00 05
+frame 02 72 5e 03 00 3c 00
+frame 02 72 5c 02 00 00
+frame 02 72 5e 03 00 00 00
+exit

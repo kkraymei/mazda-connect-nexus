@@ -19,8 +19,8 @@
 // follow the AMap icon. Not yet checked against a real CarLife+ route on the car:
 // the probe logs every raw code with the phone's road name for that.
 //
-// Driving side: the AU build is for left-hand traffic, so a U-turn is drawn to the
-// right and roundabouts use the clockwise bank, through the iAP2 exit-bearing rule
+// Driving side: the AU build is for left-hand traffic (CN overrides it below), so a
+// U-turn is drawn to the right and roundabouts use the clockwise bank, through the iAP2 exit-bearing rule
 // (0 = straight on, + = to the right) that CarPlay already uses and that was
 // checked on a right-hand-drive car.
 
@@ -33,12 +33,27 @@
 
 namespace hud_carlife {
 
-constexpr bool kLeftHandTraffic = true;   // AU
+// Traffic side. The default is the build's (AU: left; the CN build passes
+// -DCPHUD_LEFT_HAND_TRAFFIC=0); the HUD output sets it at run time from the stick's
+// region (traffic= in hicar.conf -> CPHUD_TRAFFIC, see au/common/hud_out.cpp), so one
+// build serves right-hand-drive (AU, NZ, UK, JP: left-hand traffic) and left-hand-drive
+// (NA, EU, CN: right-hand traffic) cars. Only the CarLife codes need it: CarPlay and
+// Android Auto send the side with every maneuver.
+#ifndef CPHUD_LEFT_HAND_TRAFFIC
+#define CPHUD_LEFT_HAND_TRAFFIC 1
+#endif
+inline bool &left_hand_traffic_ref()
+{
+    static bool v = CPHUD_LEFT_HAND_TRAFFIC != 0;
+    return v;
+}
+inline bool left_hand_traffic() { return left_hand_traffic_ref(); }
+inline void set_left_hand_traffic(bool lht) { left_hand_traffic_ref() = lht; }
 
-inline uint8_t u_turn()        { return kLeftHandTraffic ? HUD_U_TURN_RIGHT : HUD_U_TURN_LEFT; }
+inline uint8_t u_turn()        { return left_hand_traffic() ? HUD_U_TURN_RIGHT : HUD_U_TURN_LEFT; }
 inline uint8_t roundabout(int32_t bearing)
 {
-    return roundabout_icon_iap2(bearing, kLeftHandTraffic ? 0 : 1);
+    return roundabout_icon_iap2(bearing, left_hand_traffic() ? 0 : 1);
 }
 
 // The Mazda HUD glyph for a CarLife nextTurn code; 0 (HUD_BLANK) when the code

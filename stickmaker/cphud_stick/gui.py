@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import core, drives, settings
+from . import cn, core, drives, settings
 
 APP = "马自达 CPHUD · U 盘制作"
 
@@ -37,13 +37,18 @@ class App(tk.Tk):
         self.v_gps = tk.BooleanVar(value=bool(self.cfg.get("gps", False)))
         self.v_bt = tk.StringVar(value=self.cfg.get("bt_address", ""))
         self.v_pair = tk.StringVar(value=self.cfg.get("pairing_file", ""))
+        self.v_platform = tk.StringVar(value=self.cfg.get("platform", "au"))
+        self.v_cn_mode = tk.StringVar(value=self.cfg.get("cn_mode", "cn-install"))
+        self.v_cn_fw = tk.StringVar(value=self.cfg.get("cn_firmware", ""))
+        self.v_cn_arrows = tk.StringVar(value=self.cfg.get("cn_arrows", ""))
         self.v_summary = tk.StringVar()
         self.v_source_info = tk.StringVar()
 
         self._build()
         self.load_source()
         self.refresh_drives()
-        for v in [self.v_mode, self.v_gps, self.v_bt, self.v_pair, self.v_target_kind] + list(self.v_feat.values()):
+        for v in [self.v_mode, self.v_gps, self.v_bt, self.v_pair, self.v_target_kind, self.v_platform,
+                  self.v_cn_mode, self.v_cn_fw, self.v_cn_arrows] + list(self.v_feat.values()):
             v.trace_add("write", lambda *_: self.update_state())
         self.after(100, self._pump_log)
 
@@ -76,14 +81,23 @@ class App(tk.Tk):
         ttk.Button(f2, text="浏览…", command=self.pick_folder).grid(row=1, column=2, padx=4)
         ttk.Label(f2, text="（导出到空文件夹，之后把全部内容拷到 U 盘根目录）", foreground="#777").grid(row=1, column=3, sticky="w")
 
+        fp = ttk.LabelFrame(outer, text="车机")
+        fp.grid(row=2, column=0, sticky="ew", **pad)
+        ttk.Radiobutton(fp, text="AU 版 CMU150（74.00.324A，U 盘自动安装）", value="au", variable=self.v_platform,
+                        command=self.show_platform).grid(row=0, column=0, sticky="w", padx=6)
+        ttk.Radiobutton(fp, text="CN 版 悦联 G5（KD5J / KD5T-31-042.1，刷机盘，实验）", value="cn", variable=self.v_platform,
+                        command=self.show_platform).grid(row=0, column=1, sticky="w", padx=6)
+
         f3 = ttk.LabelFrame(outer, text="3  安装方式")
-        f3.grid(row=2, column=0, sticky="ew", **pad)
+        f3.grid(row=3, column=0, sticky="ew", **pad)
+        self.f3 = f3
         for i, m in enumerate(self.features["modes"]):
             ttk.Radiobutton(f3, text=m["name"], value=m["id"], variable=self.v_mode).grid(row=i, column=0, sticky="w", padx=6)
             ttk.Label(f3, text=m["desc"], foreground="#666", wraplength=520).grid(row=i, column=1, sticky="w", padx=4)
 
         f4 = ttk.LabelFrame(outer, text="4  功能开关")
-        f4.grid(row=3, column=0, sticky="ew", **pad)
+        f4.grid(row=4, column=0, sticky="ew", **pad)
+        self.f4 = f4
         f4.columnconfigure(1, weight=1)
         self.cb_feat = {}
         self.lb_feat = {}
@@ -114,16 +128,37 @@ class App(tk.Tk):
                 self.cb_gps.grid(row=r, column=0, columnspan=2, sticky="w", padx=28)
                 r += 1
 
+        fc = ttk.LabelFrame(outer, text="3  CN 悦联 G5：CarLife 转向上 HUD（未上车验证）")
+        fc.grid(row=3, column=0, rowspan=2, sticky="ew", **pad)
+        fc.columnconfigure(1, weight=1)
+        self.fcn = fc
+        for i, (mid, name, desc) in enumerate((
+                ("cn-install", "安装", "原厂固件 + 改过的 svp.bin（只多 /svp/cphud-cn、改一处启动脚本）"),
+                ("cn-restore", "还原原厂", "原样复制原厂固件，刷入即回到原厂"),
+                ("cn-calibrate", "箭头校准盘", "不刷机：已安装的车插上后重启，HUD 依次显示箭头 0..15"))):
+            ttk.Radiobutton(fc, text=name, value=mid, variable=self.v_cn_mode).grid(row=i, column=0, sticky="w", padx=6)
+            ttk.Label(fc, text=desc, foreground="#666").grid(row=i, column=1, columnspan=3, sticky="w", padx=4)
+        ttk.Label(fc, text="原厂固件").grid(row=3, column=0, sticky="w", padx=6, pady=4)
+        ttk.Entry(fc, textvariable=self.v_cn_fw).grid(row=3, column=1, sticky="ew", padx=4)
+        ttk.Button(fc, text="文件夹…", command=self.pick_cn_folder).grid(row=3, column=2, padx=2)
+        ttk.Button(fc, text="zip…", command=self.pick_cn_zip).grid(row=3, column=3, padx=2)
+        ttk.Label(fc, text="arrows.conf（可选）").grid(row=4, column=0, sticky="w", padx=6, pady=4)
+        ttk.Entry(fc, textvariable=self.v_cn_arrows).grid(row=4, column=1, sticky="ew", padx=4)
+        ttk.Button(fc, text="浏览…", command=self.pick_cn_arrows).grid(row=4, column=2, padx=2)
+        ttk.Label(fc, text="固件只从你自己的原厂包生成，不随软件分发；版本不符或 MD5 不对会拒绝。\n" + cn.MATCH_ADVICE,
+                  foreground="#777", wraplength=700, justify="left").grid(row=5, column=0, columnspan=4, sticky="w", padx=6)
+
         f5 = ttk.Frame(outer)
-        f5.grid(row=4, column=0, sticky="ew", **pad)
+        f5.grid(row=5, column=0, sticky="ew", **pad)
         f5.columnconfigure(0, weight=1)
         ttk.Label(f5, textvariable=self.v_summary, foreground="#225").grid(row=0, column=0, sticky="w")
         self.b_write = ttk.Button(f5, text="写入", command=self.write)
         self.b_write.grid(row=0, column=1, padx=4)
 
         lf = ttk.LabelFrame(outer, text="记录")
-        lf.grid(row=5, column=0, sticky="nsew", **pad)
-        outer.rowconfigure(5, weight=1)
+        lf.grid(row=6, column=0, sticky="nsew", **pad)
+        outer.rowconfigure(6, weight=1)
+        self.show_platform()
         self.txt = tk.Text(lf, height=9, wrap="word", state="disabled")
         sb = ttk.Scrollbar(lf, command=self.txt.yview)
         self.txt.configure(yscrollcommand=sb.set)
@@ -161,6 +196,43 @@ class App(tk.Tk):
         if d:
             self.v_folder.set(d)
             self.v_target_kind.set("folder")
+
+    def show_platform(self):
+        cn_on = self.v_platform.get() == "cn"
+        for w in (self.f3, self.f4):
+            w.grid_remove() if cn_on else w.grid()
+        self.fcn.grid() if cn_on else self.fcn.grid_remove()
+        self.update_state()
+
+    def pick_cn_folder(self):
+        d = filedialog.askdirectory(title="选择原厂固件文件夹（含 os.bin、svp.bin 等）")
+        if d:
+            self.v_cn_fw.set(d)
+
+    def pick_cn_zip(self):
+        f = filedialog.askopenfilename(title="选择原厂固件 zip", filetypes=[("zip", "*.zip"), ("全部", "*.*")])
+        if f:
+            self.v_cn_fw.set(f)
+
+    def pick_cn_arrows(self):
+        f = filedialog.askopenfilename(title="选择 arrows.conf", filetypes=[("arrows.conf", "*.conf"), ("全部", "*.*")])
+        if f:
+            self.v_cn_arrows.set(f)
+
+    def cn_summary(self):
+        """Cheap checks only: the real plan (MD5 of every image, the new svp.bin) is built on Write."""
+        mode = self.v_cn_mode.get()
+        fw = self.v_cn_fw.get().strip()
+        if mode == "cn-install" and (self.source is None or not cn.bundle_has_cn(self.source.root)):
+            return False, "成品里没有 CN 组件（cn/ 文件夹）。请用装了 Zig 的环境重新生成成品。"
+        if mode != "cn-calibrate" and not (fw and os.path.exists(fw)):
+            return False, "请选择原厂固件（含 svp.bin 等的文件夹或 zip）。"
+        if self.v_cn_arrows.get().strip() and not os.path.isfile(self.v_cn_arrows.get().strip()):
+            return False, "找不到 arrows.conf。"
+        what = {"cn-install": "安装盘：写入前校验原厂 MD5 并生成新 svp.bin（约 1 分钟，约 340 MB）",
+                "cn-restore": "还原盘：原样复制原厂固件（约 340 MB）",
+                "cn-calibrate": "箭头校准盘（几 KB，不刷机）"}[mode]
+        return True, what
 
     def pick_pairing(self):
         f = filedialog.askopenfilename(title="选择 HiCar 配对记录 hichain.dat", filetypes=[("hichain.dat", "*.dat"), ("全部", "*.*")])
@@ -211,6 +283,17 @@ class App(tk.Tk):
                             gps=self.v_gps.get(), bt_address=self.v_bt.get(), pairing_file=self.v_pair.get())
 
     def update_state(self):
+        if not hasattr(self, "b_write"):
+            return
+        if self.v_platform.get() == "cn":
+            target_ok = (self.selected_drive() is not None and not self.selected_drive().problem()) \
+                if self.v_target_kind.get() == "drive" else bool(self.v_folder.get().strip())
+            can, summary = self.cn_summary()
+            if not target_ok:
+                summary += "\n请选择可写入的 FAT32 U 盘或导出文件夹。"
+            self.v_summary.set(summary)
+            self.b_write.state(["!disabled"] if can and target_ok and not self.busy else ["disabled"])
+            return
         mode = self.v_mode.get()
         for ft in self.features["features"]:
             cb, lb, fid = self.cb_feat[ft["id"]], self.lb_feat[ft["id"]], ft["id"]
@@ -261,10 +344,59 @@ class App(tk.Tk):
             "folder": self.v_folder.get().strip(), "mode": self.v_mode.get(),
             "features": [k for k, v in self.v_feat.items() if v.get()], "gps": self.v_gps.get(),
             "bt_address": self.v_bt.get().strip(), "pairing_file": self.v_pair.get().strip(),
+            "platform": self.v_platform.get(), "cn_mode": self.v_cn_mode.get(),
+            "cn_firmware": self.v_cn_fw.get().strip(), "cn_arrows": self.v_cn_arrows.get().strip(),
         })
         settings.save(self.cfg)
 
+    def write_cn(self):
+        mode = self.v_cn_mode.get()
+        if self.v_target_kind.get() == "drive":
+            d = self.selected_drive()
+            target, stick = d.root, True
+            where = "%s（%s）" % (d.root, d.label or "无卷标")
+        else:
+            target, stick = self.v_folder.get().strip(), False
+            where = target
+        name = {"cn-install": "CN 安装盘", "cn-restore": "CN 还原盘", "cn-calibrate": "CN 箭头校准盘"}[mode]
+        msg = "写入%s到 %s？\n\nU 盘上原有的程序和固件文件会移到 %s* 文件夹（不删除）。" % (name, where, core.OLD_PREFIX)
+        if mode != "cn-calibrate":
+            msg += "\n\n" + cn.MATCH_ADVICE
+        if mode == "cn-install":
+            msg += "\n\n这个版本没有在 CN 车上验证过。刷机有风险，请先确认手里有可用的原厂固件和还原盘。"
+        if not messagebox.askyesno(APP, msg):
+            return
+        self.save_settings()
+        self.busy = True
+        self.update_state()
+        self.log("—— 开始制作%s" % name)
+        src = self.source.root if self.source is not None else ""
+        fw, arrows = self.v_cn_fw.get().strip(), self.v_cn_arrows.get().strip()
+
+        def work():
+            plan = None
+            try:
+                plan = cn.make_cn_plan(src, mode, fw, arrows, log=self.log)
+                for n in plan.notes:
+                    self.log("注意：" + n)
+                bad = core.write_plan(plan, target, log=self.log, stick=stick)
+                self.log("完成：没有问题，可以安全弹出。" if not bad else "完成，但有 %d 个校验问题，请重新写入。" % bad)
+                if not stick:
+                    self.log("把导出文件夹里的全部内容拷到 FAT32 U 盘根目录即可。")
+            except core.StickError as e:
+                self.log("失败：%s" % e)
+            except OSError as e:
+                self.log("写入出错：%s" % e)
+            finally:
+                if plan is not None:
+                    plan.cleanup()
+                self.log(_DONE)
+        threading.Thread(target=work, daemon=True).start()
+
     def write(self):
+        if self.v_platform.get() == "cn":
+            self.write_cn()
+            return
         try:
             plan = core.make_plan(self.source, self.options())
         except core.StickError as e:

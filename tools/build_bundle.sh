@@ -12,6 +12,8 @@
 #   TESTS=0          skip the devkit test suites (they run when devkit/ is next to product/)
 #   WITH_DIAG=0|1    leave out / insist on the diagnostics (default: included when devkit/ has them)
 #   FORCE=1          replace an existing output folder
+#   CN=auto|0|1      the CN (Desay SV G5) parts in cn/: built when Zig is there (ZIG, default ~/zig/zig);
+#                    their qemu tests run when the G5 root is there too (G5ROOT, devkit/cn/mkroot.sh)
 set -eu
 P=$(cd "$(dirname "$0")/.." && pwd)            # product/
 DEV=$(cd "$P/.." && pwd)/devkit                 # devkit/, only in the full (private) checkout
@@ -20,6 +22,9 @@ TC=${M3TOOLCHAIN:-$HOME/m3-toolchain}
 OUT=${1:-$P/out/bundle-$VER}
 TESTS=${TESTS:-1}
 WITH_DIAG=${WITH_DIAG:-auto}
+CN=${CN:-auto}
+ZIG=${ZIG:-$HOME/zig/zig}
+G5ROOT=${G5ROOT:-$HOME/g5-root}
 die() { echo "build_bundle: $*" >&2; exit 1; }
 
 [ -x "$TC/bin/arm-cortexa9_neon-linux-gnueabi-gcc" ] || die "no m3-toolchain at $TC (set M3TOOLCHAIN)"
@@ -68,6 +73,22 @@ if [ ! -f "$VIEW" ]; then
     echo "   hicar-view: using the pinned build (no AASIM_ROOT)"
 fi
 CARLIFE_VIEWER=$VIEW M3TOOLCHAIN=$TC sh "$P/au/carlife/build.sh" arm > "$LOGS/carlife.log" 2>&1 || { tail -30 "$LOGS/carlife.log"; die "CarLife build failed"; }
+if [ "$CN" = 1 ] || { [ "$CN" = auto ] && [ -x "$ZIG" ]; }; then
+    echo "== CN (G5)"
+    if [ "$TESTS" = 1 ] && [ -e "$G5ROOT/lib/ld-linux-armhf.so.3" ]; then
+        ZIG=$ZIG G5ROOT=$G5ROOT sh "$P/cn/build.sh" test > "$LOGS/cn.log" 2>&1 || { tail -30 "$LOGS/cn.log"; die "CN build or tests failed"; }
+        tail -1 "$LOGS/cn.log"
+    else
+        cn_target=arm
+        if [ -f "$G5ROOT/lib/libz.so.1" ]; then cn_target=hicar; fi
+        ZIG=$ZIG G5ROOT=$G5ROOT sh "$P/cn/build.sh" "$cn_target" > "$LOGS/cn.log" 2>&1 || { tail -30 "$LOGS/cn.log"; die "CN build failed"; }
+        echo "   CN qemu tests skipped (no G5 root or TESTS=0)"
+    fi
+    CN_BUILT=1
+else
+    echo "== CN skipped (no Zig at $ZIG)"
+    CN_BUILT=0
+fi
 echo "== gauge page"
 node "$P/au/ui/trial/package.js" "$LOGS/gauge" > "$LOGS/gauge.log" 2>&1 || { cat "$LOGS/gauge.log"; die "gauge package failed"; }
 
@@ -91,6 +112,17 @@ for f in hicard.sh say.sh guimount.sh hicar-button.js carlife.conf; do cp "$U/cp
 cat "$U/cphud-hicar/hicar-base.conf" "$U/cphud-hicar/resident.conf" "$P/au/hicar/nav-hud.conf" > "$A/hicar/hicar.conf"
 cp "$LOGS/gauge/cphud-gauge-trial/"* "$OUT/cphud-gauge-trial/"
 cp "$LOGS/gauge/tweaks.sh" "$OUT/gauge.sh"
+if [ "$CN_BUILT" = 1 ]; then
+    mkdir -p "$OUT/cn"
+    cp "$P/cn/out/libcphud-cn-carlife.so" "$P/cn/out/g5hud" "$P/cn/arrows.conf" "$OUT/cn/"
+    mkdir -p "$OUT/cn/experimental"
+    cp "$P/cn/out/g5carplay" "$OUT/cn/experimental/"
+    if [ -f "$G5ROOT/lib/libz.so.1" ]; then
+        cp "$P/cn/out/hicar-probe" "$P/au/hicar/nav-hud.conf" "$OUT/cn/experimental/"
+    fi
+    tr -d '[:space:]' < "$P/cn/VERSION" > "$OUT/cn/VERSION"
+    echo >> "$OUT/cn/VERSION"
+fi
 D=$DEV/au/usb/cphud-au-diag
 if [ "$WITH_DIAG" = 1 ] || { [ "$WITH_DIAG" = auto ] && [ -d "$D" ]; }; then
     [ -d "$D" ] || die "WITH_DIAG=1 but there is no $D"

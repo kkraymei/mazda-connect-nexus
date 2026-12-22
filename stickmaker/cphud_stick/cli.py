@@ -5,12 +5,16 @@
   python product/stickmaker --source <bundle> --target K: --mode auto-install --features speedlimit,androidauto,iap2
   python product/stickmaker --source <bundle> --folder D:\\stick-copy --features all
   python product/stickmaker --verify K:
+  CN（悦联 G5，刷机盘）：
+  python product/stickmaker --source <bundle> --mode cn-install --firmware <原厂固件文件夹或 zip> --target K:
+  python product/stickmaker --mode cn-restore --firmware <原厂固件> --target K:
+  python product/stickmaker --mode cn-calibrate [--arrows arrows.conf] --target K:
 """
 import argparse
 import os
 import sys
 
-from . import core, drives, settings
+from . import cn, core, drives, settings
 
 
 def parse(argv):
@@ -18,7 +22,11 @@ def parse(argv):
     p.add_argument("--source", help="成品文件夹（bundle 或完整 U 盘内容）")
     p.add_argument("--target", help="U 盘盘符或挂载点，如 K: 或 /Volumes/STICK")
     p.add_argument("--folder", help="导出到空文件夹（之后整体拷到 U 盘根目录）")
-    p.add_argument("--mode", default="auto-install", help="auto-install | menu | check-only | auto-uninstall")
+    p.add_argument("--mode", default="auto-install",
+                   help="auto-install | menu | check-only | auto-uninstall；CN：cn-install | cn-restore | cn-calibrate")
+    p.add_argument("--firmware", default="", help="CN：车主自己的原厂固件（含 svp.bin 等的文件夹或 zip）")
+    p.add_argument("--arrows", default="", help="CN：随盘带上的 arrows.conf（箭头表覆盖）")
+    p.add_argument("--sweep", type=int, default=4, help="CN 校准：每个箭头显示的秒数")
     p.add_argument("--features", default="default",
                    help="逗号分隔的功能 id；all = 成品中全部可用的；default = 默认组合")
     p.add_argument("--gps", action="store_true", help="诊断录制时同时记录 GPS 轨迹")
@@ -40,6 +48,8 @@ def main(argv):
     a = parse(argv)
     if a.verify:
         return 1 if core.verify(a.verify) else 0
+    if a.mode in cn.CN_MODES:
+        return main_cn(a)
     feats = core.load_features()
     src = a.source or settings.default_source()
     if not src:
@@ -90,3 +100,42 @@ def main(argv):
     except core.StickError as e:
         print("错误：%s" % e, file=sys.stderr)
         return 2
+
+
+def _pick_drive(a):
+    root = a.target if not a.target.endswith(":") else a.target + "\\"
+    d = next((d for d in drives.list_drives(include_fixed=True)
+              if os.path.normcase(d.root.rstrip("\\/")) == os.path.normcase(root.rstrip("\\/"))), None)
+    if d is None:
+        raise core.StickError("找不到 %s" % a.target)
+    if d.problem():
+        raise core.StickError("不能写 %s：%s" % (a.target, d.problem()))
+    return d
+
+
+def main_cn(a):
+    plan = None
+    try:
+        src = a.source or settings.default_source() or ""
+        if a.mode == "cn-install" and not src:
+            print("请用 --source 指定成品文件夹", file=sys.stderr)
+            return 2
+        plan = cn.make_cn_plan(src, a.mode, a.firmware, a.arrows, a.sweep)
+        for n in plan.notes:
+            print("注意：" + n)
+        print("版本 %s，%d 个文件，%.1f MB" % (plan.version, len(plan.files), plan.total_size() / 1e6))
+        if a.folder:
+            return 1 if core.write_plan(plan, a.folder, stick=False) else 0
+        if not a.target:
+            print("没有 --target 或 --folder：只显示计划，不写入。")
+            return 0
+        d = _pick_drive(a)
+        if not a.yes and input("写入 %s ？旧程序文件会移到 %s*（输入 y 确认）：" % (d.title(), core.OLD_PREFIX)).strip().lower() != "y":
+            return 1
+        return 1 if core.write_plan(plan, d.root) else 0
+    except core.StickError as e:
+        print("错误：%s" % e, file=sys.stderr)
+        return 2
+    finally:
+        if plan is not None:
+            plan.cleanup()

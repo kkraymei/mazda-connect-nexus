@@ -1,0 +1,8 @@
+# g5hud replay: raw arrows, a Mazda glyph, a CarLife message, lanes, clear
+init
+show 7 352
+show 7 351          # same shown figure: nothing sent
+glyph 3 1490        # Mazda RIGHT -> G5 arrow 3, 1.5 km
+carlife 1 24 40     # CarLife destination
+lanes 1 2 3 4 0 0 0 0
+clear
