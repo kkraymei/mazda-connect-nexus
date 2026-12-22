@@ -16,6 +16,10 @@ b267bc676766f14cd0f206f4a840ff28 $eco/templates/EcoStatus/js/EcoStatusTmplt.js
 1f07ff335e59f3899da274f9edaa1c9d $eco/templates/EcoFlow/js/EcoFlowTmplt.js
 bc8af4bfe8d0a753f2583388c858265d $eco/templates/EcoEffect/js/EcoEffectTmplt.js"
 dlg=/jci/tools/jci-dialog
+# The dialogs' look comes from the HUD part of the stick; without it they are the stock ones.
+DLG_LIB=
+DLG_SKIN=
+if [ -f "$usb/../cphud-au/dlg.sh" ]; then . "$usb/../cphud-au/dlg.sh"; dlg_setup "$usb/../cphud-au"; fi
 trace() {
     [ "${CPHUD_GAUGE_TRACE:-}" = 1 ] || return 0
     printf 'gauge: %s\n' "$*" >&2
@@ -54,16 +58,21 @@ trap cleanup EXIT
 trap 'exit 0' HUP INT TERM
 note() {
     [ -x "$dlg" ] || { trace "note not shown: no $dlg"; return 0; }
-    "$dlg" --info --title="CMU Gauge Trial" --text="$1" --no-cancel &
+    CPHUD_DLG_SKIN=$DLG_SKIN LD_PRELOAD=$DLG_LIB "$dlg" --info --title="CMU Gauge" --text="$1" --no-cancel &
     dialog=$!
     # [2026-12-15] Run 047: the user did not see READY. Says whether the dialog was still up after 1 s.
     sleep 1
-    if kill -0 "$dialog" 2>/dev/null; then trace 'note up after 1 s'; else trace 'note: jci-dialog ended within 1 s'; fi
+    if kill -0 "$dialog" 2>/dev/null; then trace 'note up after 1 s'; else
+        trace 'note: jci-dialog ended within 1 s'
+        rc=0; wait "$dialog" 2>/dev/null || rc=$?
+        # crashed with the gauge's look: once more, plain
+        case "$DLG_LIB:$rc" in :*) ;; *:132|*:134|*:135|*:136|*:139) DLG_LIB=; note "$1"; return 0 ;; esac
+    fi
     sleep 4
     kill "$dialog" 2>/dev/null || :
     wait "$dialog" 2>/dev/null || :
 }
-abort() { trace "abort: $1"; note "Trial did not start: $1"; exit 1; }
+abort() { trace "abort: $1"; note "Gauge did not start:\n$1"; exit 1; }
 [ -r "$usb/TRIAL" ] || exit 0
 trace "start (no start-up wait), uptime $(cut -d' ' -f1 /proc/uptime)"
 awk '$0=="JCI_SW_VER=\"MAZ_CMU-150_74.00.324\"" {v=1}
@@ -94,6 +103,11 @@ EOF
 trace "entry files ready: $n"
 mkdir "$work/www"
 cp "$usb/index.html" "$work/www/index.html"
+# [0.3.14] A region that sells cars in miles (the stick maker writes "mph" into cphud-gauge-trial/units)
+# gets the speed in mph: the page reads CPHUD.units. No file, or kmh: the page as it is.
+case $(tr -cd 'a-z' 2>/dev/null < "$usb/units") in
+    mph) sed "s/var CPHUD = { parkTrial: true };/var CPHUD = { parkTrial: true, units: 'mph' };/" "$usb/index.html" > "$work/www/index.html" ;;
+esac
 chmod 644 "$work/www/index.html"
 mkfifo "$work/dbus.pipe"
 if [ "${CPHUD_GAUGE_TRACE:-}" = 1 ]; then
@@ -238,7 +252,7 @@ cpu_log() {
     cpu_prev=${out%%"$nl"*}
     case "$out" in *"$nl"*) trace "${out#*"$nl"}" ;; esac
 }
-note "READY. Wait for this message to close, then open Applications > Fuel Economy Monitor."
+note "Gauge ready.\nOpen Applications > Fuel Economy Monitor."
 i=0
 last=
 last_lg=

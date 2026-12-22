@@ -337,6 +337,8 @@ sync
     echo "um_shim=$um_add"
     echo "um_rb_changed=$umrb_rec"
     echo "hicar=$hc_add"
+    echo "region=$(region_get region)"
+    echo "steering=$(region_get steering)"
     [ "$aa_add" -eq 1 ] && echo "aa_xml=$(echo $xml_rec)" || echo "aa_xml="
 } > "$STATE.new" && mv -f "$STATE.new" "$STATE" || die "write state failed"
 sync

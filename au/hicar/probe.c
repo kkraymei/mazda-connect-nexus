@@ -919,8 +919,8 @@ static void auth_read(sess_state *st, double *stop_at)
     if (auth.mode == HA_MODE_PIN && !st->pin_said) {
         char zh[96], en[96];
         st->pin_said = 1;
-        snprintf(zh, sizeof zh, "连接码 %s\n手机上如要求输入，请输入此码", auth.pin);
-        snprintf(en, sizeof en, "PIN %s\nEnter it on the phone if it asks", auth.pin);
+        snprintf(zh, sizeof zh, "连接码 %s\n手机要求时输入", auth.pin);
+        snprintf(en, sizeof en, "PIN %s\nEnter it if the phone asks", auth.pin);
         say(zh, en);
     }
     snprintf(st->phone_version, sizeof st->phone_version, "%s", auth.phone_version);

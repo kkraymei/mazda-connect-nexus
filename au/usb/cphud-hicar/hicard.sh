@@ -79,6 +79,16 @@ if [ -f "$DIR/libdlgfont.so" ] && CPHUD_DLGFONT_SELFTEST=1 LD_PRELOAD="$DIR/libd
 fi
 export HICAR_DLGFONT
 
+# The car's region, written into hicar.conf by the stick maker: traffic=left|right (CarLife
+# U-turns and roundabouts) and units=metric|imperial|uk (CarLife / HiCar distances). Both
+# probes read them from the environment (common/hud_out.cpp); absent = AU (left, metric).
+CPHUD_TRAFFIC=$(sed -n 's/^traffic=//p' "$DIR/hicar.conf" 2>/dev/null | tail -1 | tr -d '\r ')
+CPHUD_UNITS=$(sed -n 's/^units=//p' "$DIR/hicar.conf" 2>/dev/null | tail -1 | tr -d '\r ')
+case "$CPHUD_TRAFFIC" in left|right) ;; *) CPHUD_TRAFFIC= ;; esac
+case "$CPHUD_UNITS" in metric|imperial|uk) ;; *) CPHUD_UNITS= ;; esac
+export CPHUD_TRAFFIC CPHUD_UNITS
+[ -n "$CPHUD_TRAFFIC$CPHUD_UNITS" ] && note "region: traffic=${CPHUD_TRAFFIC:-left} units=${CPHUD_UNITS:-metric}"
+
 phone() {   # a Huawei / Honor phone on USB
     for v in "$SYSFS"/*/idVendor; do
         [ -r "$v" ] || continue

@@ -37,6 +37,9 @@ class App(tk.Tk):
         self.v_gps = tk.BooleanVar(value=bool(self.cfg.get("gps", False)))
         self.v_bt = tk.StringVar(value=self.cfg.get("bt_address", ""))
         self.v_pair = tk.StringVar(value=self.cfg.get("pairing_file", ""))
+        self.v_region = tk.StringVar(value=self.cfg.get("region", "au"))
+        self.v_steering = tk.StringVar(value=self.cfg.get("steering", ""))   # "" = the region's usual side
+        self.v_units = tk.StringVar(value=self.cfg.get("units", ""))
         self.v_platform = tk.StringVar(value=self.cfg.get("platform", "au"))
         self.v_cn_mode = tk.StringVar(value=self.cfg.get("cn_mode", "cn-install"))
         self.v_cn_fw = tk.StringVar(value=self.cfg.get("cn_firmware", ""))
@@ -101,7 +104,26 @@ class App(tk.Tk):
         f4.columnconfigure(1, weight=1)
         self.cb_feat = {}
         self.lb_feat = {}
-        r = 0
+        fr = ttk.Frame(f4)
+        fr.grid(row=0, column=0, columnspan=2, sticky="ew", padx=6, pady=2)
+        ttk.Label(fr, text="地区").grid(row=0, column=0, sticky="w")
+        self.cb_region = ttk.Combobox(fr, state="readonly", width=16,
+                                      values=["%s  (%s)" % (v["name"], k) for k, v in core.REGIONS.items()])
+        self.cb_region.set(self._region_label(self.v_region.get()))
+        self.cb_region.grid(row=0, column=1, padx=4)
+        self.cb_region.bind("<<ComboboxSelected>>", self._region_picked)
+        ttk.Label(fr, text="驾驶位").grid(row=0, column=2, sticky="w", padx=(12, 0))
+        self.cb_steer = ttk.Combobox(fr, state="readonly", width=16, values=["按地区"] + list(core.STEERINGS.values()))
+        self.cb_steer.grid(row=0, column=3, padx=4)
+        self.cb_steer.bind("<<ComboboxSelected>>", self._steer_picked)
+        ttk.Label(fr, text="单位").grid(row=0, column=4, sticky="w", padx=(12, 0))
+        self.cb_units = ttk.Combobox(fr, state="readonly", width=14, values=["按地区"] + list(core.UNITS.values()))
+        self.cb_units.grid(row=0, column=5, padx=4)
+        self.cb_units.bind("<<ComboboxSelected>>", self._units_picked)
+        self.lb_region = ttk.Label(fr, foreground="#666", wraplength=700)
+        self.lb_region.grid(row=1, column=0, columnspan=6, sticky="w")
+        self._region_labels()
+        r = 1
         for ft in self.features["features"]:
             cb = ttk.Checkbutton(f4, text=ft["name"], variable=self.v_feat[ft["id"]])
             cb.grid(row=r, column=0, sticky="w", padx=6, pady=1)
@@ -277,10 +299,43 @@ class App(tk.Tk):
                 return d
         return None
 
+    def _region_label(self, region):
+        v = core.REGIONS.get(region) or core.REGIONS["au"]
+        return "%s  (%s)" % (v["name"], region if region in core.REGIONS else "au")
+
+    def _region_picked(self, _e=None):
+        self.v_region.set(self.cb_region.get().rsplit("(", 1)[1].rstrip(")"))
+        self._region_labels()
+        self.update_state()
+
+    def _steer_picked(self, _e=None):
+        i = self.cb_steer.current()
+        self.v_steering.set("" if i <= 0 else list(core.STEERINGS)[i - 1])
+        self._region_labels()
+        self.update_state()
+
+    def _units_picked(self, _e=None):
+        i = self.cb_units.current()
+        self.v_units.set("" if i <= 0 else list(core.UNITS)[i - 1])
+        self._region_labels()
+        self.update_state()
+
+    def _region_labels(self):
+        reg = self.v_region.get() if self.v_region.get() in core.REGIONS else "au"
+        st, un = core.region_defaults(reg)
+        self.cb_steer.current(0 if not self.v_steering.get() else list(core.STEERINGS).index(self.v_steering.get()) + 1)
+        self.cb_units.current(0 if not self.v_units.get() else list(core.UNITS).index(self.v_units.get()) + 1)
+        st, un = self.v_steering.get() or st, self.v_units.get() or un
+        self.lb_region.configure(text="%s · %s通行 · %s。地区决定 CarLife / HiCar 的掉头和环岛方向、距离单位和仪表速度单位；"
+                                      "CarPlay 和 Android Auto 的方向由手机给出。英国、爱尔兰选「英国」（右舵）。" % (
+                                          core.STEERINGS[st].split("（")[0], "左" if core.traffic_side(st) == "left" else "右",
+                                          core.UNITS[un]))
+
     def options(self):
         return core.Options(mode=self.v_mode.get(),
                             features=[k for k, v in self.v_feat.items() if v.get()],
-                            gps=self.v_gps.get(), bt_address=self.v_bt.get(), pairing_file=self.v_pair.get())
+                            gps=self.v_gps.get(), bt_address=self.v_bt.get(), pairing_file=self.v_pair.get(),
+                            region=self.v_region.get(), steering=self.v_steering.get(), units=self.v_units.get())
 
     def update_state(self):
         if not hasattr(self, "b_write"):
@@ -344,6 +399,7 @@ class App(tk.Tk):
             "folder": self.v_folder.get().strip(), "mode": self.v_mode.get(),
             "features": [k for k, v in self.v_feat.items() if v.get()], "gps": self.v_gps.get(),
             "bt_address": self.v_bt.get().strip(), "pairing_file": self.v_pair.get().strip(),
+            "region": self.v_region.get(), "steering": self.v_steering.get(), "units": self.v_units.get(),
             "platform": self.v_platform.get(), "cn_mode": self.v_cn_mode.get(),
             "cn_firmware": self.v_cn_fw.get().strip(), "cn_arrows": self.v_cn_arrows.get().strip(),
         })

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "comment": "What the stick maker can put on a stick. Paths are stick paths; a source (a bundle from tools/build_bundle.sh, or any full stick layout) supplies them under the same paths. A feature whose files are missing in the source is shown as unavailable. Files the maker writes itself (MD5SUMS, VERSION, auto_action, ...) are not listed here.",
+  "comment": "What the stick maker can put on a stick. Paths are stick paths; a source (a bundle from tools/build_bundle.sh, or any full stick layout) supplies them under the same paths. A feature whose files are missing in the source is shown as unavailable. A path under \"optional\" is copied when the source has it and never makes a feature unavailable. Files the maker writes itself (MD5SUMS, VERSION, auto_action, ...) are not listed here.",
   "features": [
     {
       "id": "core",
@@ -13,6 +13,7 @@
         "cphud-au/run.sh", "cphud-au/install.sh", "cphud-au/uninstall.sh", "cphud-au/common.sh",
         "cphud-au/probe.sh", "cphud-au/start_delay", "cphud-au/libpatch.conf"
       ],
+      "optional": ["cphud-au/dlg.sh", "cphud-au/libdlgfont.so", "cphud-au/dialog_skin"],
       "shims": ["cphud-au/libpatch-blmjcicarplay.so"]
     },
     {

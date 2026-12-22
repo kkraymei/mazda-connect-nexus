@@ -8,6 +8,8 @@ D=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
 RUN="$D/cphud-au/run.sh"
 DLG=/jci/tools/jci-dialog
 TITLE="CarPlay HUD (AU)"
+dlg_run() { "$DLG" "$@"; }
+if [ -f "$D/cphud-au/dlg.sh" ]; then . "$D/cphud-au/dlg.sh"; dlg_setup "$D/cphud-au"; fi
 
 hwclock --hctosys 2>/dev/null
 
@@ -20,7 +22,7 @@ wd_off()     { WD_OLD=$(cat "$WD" 2>/dev/null); echo 1 > "$WD" 2>/dev/null; }
 wd_restore() { [ -n "$WD_OLD" ] && echo "$WD_OLD" > "$WD" 2>/dev/null; WD_OLD=""; }
 
 if [ ! -f "$RUN" ]; then
-    $DLG --info --title="$TITLE" --text="ERROR: cphud-au folder missing on the USB stick." --no-cancel &
+    dlg_run --info --title="$TITLE" --text="ERROR: cphud-au folder missing on the USB stick." --no-cancel &
     sleep 15; killall -q jci-dialog; exit 1
 fi
 
@@ -38,27 +40,24 @@ elif [ ! -f "$D/cphud-au/libpatch-blmjcicarplay.so" ]; then
     sh "$RUN" probe
 elif grep -q /data_persist/cphud-au/ /jci/sm/sm.conf /jci/sm/sm_WCP.conf 2>/dev/null; then
     wd_off
-    $DLG --question --title="$TITLE" \
-        --text="The CarPlay HUD patch is installed.\nWhat would you like to do?" \
+    dlg_run --question --title="$TITLE" --text="HUD patch is installed." \
         --ok-label="Check" --cancel-label="Remove"
     if [ $? -eq 0 ]; then
         wd_restore; sh "$RUN" probe
     else
-        $DLG --question --title="$TITLE" --text="Remove the patch and restart the unit?" \
+        dlg_run --question --title="$TITLE" --text="Remove the HUD patch and restart?" \
             --ok-label="Remove" --cancel-label="Cancel"
         ans=$?; wd_restore
         [ "$ans" -eq 0 ] && sh "$RUN" uninstall
     fi
 else
     wd_off
-    $DLG --question --title="$TITLE" \
-        --text="Step 1: read-only check (changes nothing).\nStep 2: install.\n\nRun the check now?" \
+    dlg_run --question --title="$TITLE" --text="Read-only check first, or install?" \
         --ok-label="Check" --cancel-label="Install..."
     if [ $? -eq 0 ]; then
         wd_restore; sh "$RUN" probe
     else
-        $DLG --question --title="$TITLE" \
-            --text="Install the CarPlay HUD patch?\nThe unit restarts when done." \
+        dlg_run --question --title="$TITLE" --text="Install the HUD patch and restart?" \
             --ok-label="Install" --cancel-label="Cancel"
         ans=$?; wd_restore
         [ "$ans" -eq 0 ] && sh "$RUN" install
