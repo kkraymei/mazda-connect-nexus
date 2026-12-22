@@ -9,7 +9,7 @@ eco=/jci/gui/apps/ecoenergy
 # in memory at 48 s, so replacing it changed nothing (Opera never asked for the trial page). A
 # screen's template is loaded only when that screen is first shown, so the overlay is appended to
 # every fuel monitor template as well; whichever file loads first after the mount starts it (the
-# overlay guards itself with common.cphudTrial). Checksums: ADR 74.00.324A.
+# overlay guards itself with common.cphudTrial). Checksums: 74.00.324A, the same in ADR, EU and NA.
 targets="32f3607cbbbb0532f28bb726882e990b $eco/js/ecoenergyApp.js
 ed5c9aedcdbdc93e9f20a7d9b62af589 $eco/templates/FuelConsumption/js/FuelConsumptionTmplt.js
 b267bc676766f14cd0f206f4a840ff28 $eco/templates/EcoStatus/js/EcoStatusTmplt.js
@@ -67,7 +67,7 @@ abort() { trace "abort: $1"; note "Trial did not start: $1"; exit 1; }
 [ -r "$usb/TRIAL" ] || exit 0
 trace "start (no start-up wait), uptime $(cut -d' ' -f1 /proc/uptime)"
 awk '$0=="JCI_SW_VER=\"MAZ_CMU-150_74.00.324\"" {v=1}
-     $0=="JCI_SW_FLAVOR=\"cmu150_ADR\"" {f=1}
+     $0 ~ /^JCI_SW_FLAVOR="cmu150_(ADR|EU|NA)"$/ {f=1}
      $0=="JCI_SW_VER_PATCH=\"A\"" {p=1}
      END {exit !(v&&f&&p)}' /jci/version.ini || abort 'firmware mismatch'
 trace 'firmware match'
