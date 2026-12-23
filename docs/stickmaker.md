@@ -15,12 +15,14 @@
   python stickmaker --source out/bundle-au-0.3.14 --target K: --region na                 # 北美（左舵，英制）
   python stickmaker --source out/bundle-au-0.3.14 --target K: --region eu --steering rhd  # 右舵的欧版车
   python stickmaker --verify K:                                       # 只校验一张已写好的 U 盘
+  python stickmaker --source out/bundle-au-0.3.14 --features all --patch --target K: --check   # 小补丁，见下
   ```
 
 ## 界面上的四步
 
 1. **成品来源**：`tools/build_bundle.sh` 生成的 `out/bundle-<版本>/`，或 Releases 下载解压的文件夹。
    一份完整的旧 U 盘内容（备份）也可以直接当来源。
+   默认选 `out/` 里和当前版本（`au/VERSION`）一致的成品；名字带 `-old` 的和没建完的不会被选中。
 2. **写到哪里**：
    - **U 盘**：只列出可移动磁盘；不是 FAT32、或是系统盘时不允许写（软件不会替你格式化）。
    - **文件夹**：导出到一个空文件夹，之后把里面的全部内容（包括两个 `.up` 文件）拷到 U 盘根目录。
@@ -92,6 +94,21 @@ CN 盘不写 `.up` 触发文件。原厂固件只在本机读取，不进成品�
 - `VERSION` 形如 `au-0.3.14+sl.aa.ip-1a2b3c4d`：功能代号加内容哈希。功能或任何文件变了，版本号就变，车机才会重新安装；完全相同的盘再插不会重复安装。
 - 生成两个 `.up` 触发文件（车机更新扫描程序据此启动 U 盘上的 `t`）。
 - 最后写 `cphud-stick.json`（写了什么、各文件 SHA-256），并逐个读回比对。
+
+## 小补丁：只写有变化的文件
+
+盘已经由制盘软件做好，只改了几个文件时，不用整盘重写。界面上勾「只写有变化的文件」再点「写入」，或点「补丁文件夹…」；命令行：
+
+```bash
+python stickmaker --source out/bundle-au-0.3.14 --features all --patch --target K: --check   # 和所选成品比较，只列出要改的文件
+python stickmaker --source out/bundle-au-0.3.14 --features all --patch --target K:           # 写入
+python stickmaker --patch <补丁文件夹> --target K:                                            # 用补丁文件夹
+```
+
+- **补丁文件夹**：按 U 盘的目录结构放有变化的文件，加上新的 `cphud-stick.json`（列出更新后整张盘的文件），可以再放一份 `SHA256SUMS`。
+- **写之前先检查**，有一项不符就拒绝，盘上不会改动：盘上的程序文件要和它自己的清单一致；补丁要正好补齐新清单里有变化的文件；`MD5SUMS` 要对得上；版本号必须变（否则车机不会重装）；盘上不能有安装失败的标记。
+- 小补丁不删文件，也不碰日志和配对记录。去掉功能、换安装方式或 CN 盘，请完整制盘。
+- 旧文件先备份到盘上的 `_cphud-old-<时间>/`，新文件全部写好并读回核对后才换上，`VERSION` 最后换。中途出错会恢复旧文件；如果盘被拔掉，请完整制盘。
 
 ## 功能清单 features.json
 

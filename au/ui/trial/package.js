@@ -12,10 +12,11 @@ function source(relative) { return fs.readFileSync(path.join(au, relative), 'utf
 // its own that switches it to the car's /live.json (CPHUD.parkTrial).
 function ringGauge() {
   // The cover pictures are other people's artwork, kept on this computer only (git ignores them).
-  // COVERS=0 leaves them out: always for a package that is published.
+  // Only COVERS=1 puts them in, for the owner's own car: a package that is published must not have them.
   const local = 'ui/design/covers.local.js';
-  const covers = process.env.COVERS !== '0' && fs.existsSync(path.join(au, local));
-  if (covers) console.log('with the local cover pictures: do not publish (COVERS=0 leaves them out)');
+  const covers = process.env.COVERS === '1';
+  if (covers && !fs.existsSync(path.join(au, local))) throw new Error('COVERS=1, but there is no ' + local);
+  if (covers) console.log('with the local cover pictures: do not publish');
   const html = source('ui/design/analog.html').replace('<script src="covers.local.js"></script>',
     () => covers ? '<script>' + source(local) + '</script>' : '');
   const marker = '<canvas id="c" width="800" height="480"></canvas>\n<script>';

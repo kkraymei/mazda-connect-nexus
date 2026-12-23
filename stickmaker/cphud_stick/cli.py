@@ -5,6 +5,8 @@
   python product/stickmaker --source <bundle> --target K: --mode auto-install --features speedlimit,androidauto,iap2
   python product/stickmaker --source <bundle> --folder D:\\stick-copy --features all
   python product/stickmaker --verify K:
+  python product/stickmaker --source <bundle> --features all --patch --target K: [--check]   只写有变化的文件
+  python product/stickmaker --patch <补丁文件夹> --target K: [--check]
   CN（悦联 G5，刷机盘）：
   python product/stickmaker --source <bundle> --mode cn-install --firmware <原厂固件文件夹或 zip> --target K:
   python product/stickmaker --mode cn-restore --firmware <原厂固件> --target K:
@@ -14,7 +16,7 @@ import argparse
 import os
 import sys
 
-from . import cn, core, drives, settings
+from . import cn, core, drives, patch, settings
 
 
 def parse(argv):
@@ -41,6 +43,9 @@ def parse(argv):
     p.add_argument("--countdown", type=int, default=None, help="自动安装/卸载前的倒计时秒数（默认 20）")
     p.add_argument("--list", action="store_true", help="列出成品中的功能和可用的 U 盘，不写入")
     p.add_argument("--verify", metavar="DIR", help="只校验已写好的 U 盘")
+    p.add_argument("--patch", metavar="DIR", nargs="?", const="", default=None,
+                   help="小补丁：只更新已制好的盘上有变化的文件。DIR = 补丁文件夹；不填 = 按 --source 和所选功能比较")
+    p.add_argument("--check", action="store_true", help="配合 --patch：只检查并列出要改的文件，不写入")
     p.add_argument("--yes", action="store_true", help="写 U 盘前不再确认")
     return p.parse_args(argv)
 
@@ -54,6 +59,18 @@ def main(argv):
     a = parse(argv)
     if a.verify:
         return 1 if core.verify(a.verify) else 0
+    if a.check and a.patch is None:
+        print("--check 要和 --patch 一起用（校验整张盘用 --verify）", file=sys.stderr)
+        return 2
+    if a.patch is not None and (a.mode in cn.CN_MODES or not (a.target or a.folder)):
+        print("--patch 只用于 AU 盘，并且要用 --target 指定 U 盘（或用 --folder 指定一份盘的副本）", file=sys.stderr)
+        return 2
+    if a.patch:
+        try:
+            return write_patch(patch.from_folder(a.patch), a)
+        except core.StickError as e:
+            print("错误：%s" % e, file=sys.stderr)
+            return 2
     if a.mode in cn.CN_MODES:
         return main_cn(a)
     feats = core.load_features()
@@ -91,26 +108,37 @@ def main(argv):
             print("注意：" + n)
         print("版本 %s，功能 %s，%d 个文件，%.1f MB" % (plan.version, ",".join(plan.features), len(plan.files),
                                                 plan.total_size() / 1e6))
+        if a.patch is not None:
+            return write_patch(patch.from_plan(plan), a)
         if a.folder:
             return 1 if core.write_plan(plan, a.folder, stick=False) else 0
         if not a.target:
             print("没有 --target 或 --folder：只显示计划，不写入。")
             return 0
-        root = a.target if not a.target.endswith(":") else a.target + "\\"
-        d = next((d for d in drives.list_drives(include_fixed=True)
-                  if os.path.normcase(d.root.rstrip("\\/")) == os.path.normcase(root.rstrip("\\/"))), None)
-        if d is None:
-            print("找不到 %s" % a.target, file=sys.stderr)
-            return 2
-        if d.problem():
-            print("不能写 %s：%s" % (a.target, d.problem()), file=sys.stderr)
-            return 2
+        d = _pick_drive(a)
         if not a.yes and input("写入 %s ？旧程序文件会移到 %s*（输入 y 确认）：" % (d.title(), core.OLD_PREFIX)).strip().lower() != "y":
             return 1
         return 1 if core.write_plan(plan, d.root) else 0
     except core.StickError as e:
         print("错误：%s" % e, file=sys.stderr)
         return 2
+
+
+def write_patch(pt, a):
+    d = None if a.folder else _pick_drive(a)
+    target = a.folder or d.root
+    changed = patch.check(pt, target)
+    if not changed:
+        print("盘上已经是 %s，不用写。" % pt.version)
+        return 0
+    print("新版本 %s，要改 %d 个文件：\n  %s" % (pt.version, len(changed), "\n  ".join(changed)))
+    if a.check:
+        print("检查通过，没有写入。")
+        return 0
+    if not a.yes and input("写入 %s ？旧文件会先备份到盘上的 %s*（输入 y 确认）：" % (
+            d.title() if d else target, core.OLD_PREFIX)).strip().lower() != "y":
+        return 1
+    return 1 if patch.write(pt, target) else 0
 
 
 def _pick_drive(a):

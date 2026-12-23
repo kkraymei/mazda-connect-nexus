@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import cn, core, drives, settings
+from . import cn, core, drives, patch, settings
 
 APP = "马自达 CPHUD · U 盘制作"
 
@@ -25,7 +25,7 @@ class App(tk.Tk):
         self.logq = queue.Queue()
         self.busy = False
 
-        self.v_source = tk.StringVar(value=self.cfg.get("source") or settings.default_source() or "")
+        self.v_source = tk.StringVar(value=settings.first_source(self.cfg))
         self.v_target_kind = tk.StringVar(value=self.cfg.get("target_kind", "drive"))
         self.v_drive = tk.StringVar()
         self.v_folder = tk.StringVar(value=self.cfg.get("folder", ""))
@@ -44,13 +44,14 @@ class App(tk.Tk):
         self.v_cn_mode = tk.StringVar(value=self.cfg.get("cn_mode", "cn-install"))
         self.v_cn_fw = tk.StringVar(value=self.cfg.get("cn_firmware", ""))
         self.v_cn_arrows = tk.StringVar(value=self.cfg.get("cn_arrows", ""))
+        self.v_patch = tk.BooleanVar(value=False)            # not kept: a full write is the normal way
         self.v_summary = tk.StringVar()
         self.v_source_info = tk.StringVar()
 
         self._build()
         self.load_source()
         self.refresh_drives()
-        for v in [self.v_mode, self.v_gps, self.v_bt, self.v_pair, self.v_target_kind, self.v_platform,
+        for v in [self.v_mode, self.v_patch, self.v_gps, self.v_bt, self.v_pair, self.v_target_kind, self.v_platform,
                   self.v_cn_mode, self.v_cn_fw, self.v_cn_arrows] + list(self.v_feat.values()):
             v.trace_add("write", lambda *_: self.update_state())
         self.after(100, self._pump_log)
@@ -175,7 +176,11 @@ class App(tk.Tk):
         f5.columnconfigure(0, weight=1)
         ttk.Label(f5, textvariable=self.v_summary, foreground="#225").grid(row=0, column=0, sticky="w")
         self.b_write = ttk.Button(f5, text="写入", command=self.write)
-        self.b_write.grid(row=0, column=1, padx=4)
+        self.b_write.grid(row=0, column=3, padx=4)
+        self.cb_patch = ttk.Checkbutton(f5, text="只写有变化的文件", variable=self.v_patch)
+        self.cb_patch.grid(row=0, column=1, padx=4)
+        self.b_patch = ttk.Button(f5, text="补丁文件夹…", command=self.pick_patch)
+        self.b_patch.grid(row=0, column=2, padx=4)
 
         lf = ttk.LabelFrame(outer, text="记录")
         lf.grid(row=6, column=0, sticky="nsew", **pad)
@@ -340,6 +345,11 @@ class App(tk.Tk):
     def update_state(self):
         if not hasattr(self, "b_write"):
             return
+        d = self.selected_drive()
+        can_patch = (self.v_platform.get() == "au" and self.v_target_kind.get() == "drive"
+                     and d is not None and not d.problem() and not self.busy)
+        for w in (self.cb_patch, self.b_patch):
+            w.state(["!disabled"] if can_patch else ["disabled"])
         if self.v_platform.get() == "cn":
             target_ok = (self.selected_drive() is not None and not self.selected_drive().problem()) \
                 if self.v_target_kind.get() == "drive" else bool(self.v_folder.get().strip())
@@ -383,6 +393,8 @@ class App(tk.Tk):
             try:
                 plan = core.make_plan(self.source, self.options())
                 summary = "将写入 %d 个文件，%.1f MB · 版本 %s" % (len(plan.files), plan.total_size() / 1e6, plan.version)
+                if self.v_patch.get() and can_patch:
+                    summary = "只写其中有变化的文件 · 版本 %s" % plan.version
                 if plan.notes:
                     summary += "\n" + "\n".join("注意：" + n for n in plan.notes)
                 can = target_ok
@@ -458,6 +470,10 @@ class App(tk.Tk):
         except core.StickError as e:
             messagebox.showerror(APP, str(e))
             return
+        if self.v_target_kind.get() == "drive" and self.v_patch.get():
+            self.save_settings()
+            self.write_patch(patch.from_plan(plan))
+            return
         if self.v_target_kind.get() == "drive":
             d = self.selected_drive()
             target, stick = d.root, True
@@ -475,12 +491,45 @@ class App(tk.Tk):
         self.update_state()
         self.log("—— 开始写入 %s" % target)
 
+        def job():
+            bad = core.write_plan(plan, target, log=self.log, stick=stick)
+            self.log(_done_text(bad))
+            if not stick:
+                self.log("把导出文件夹里的全部内容（含两个 .up 文件）拷到 FAT32 U 盘根目录即可。")
+        self._run(job)
+
+    def pick_patch(self):
+        folder = filedialog.askdirectory(title="选择小补丁文件夹（里面有 %s）" % core.MANIFEST)
+        if not folder:
+            return
+        try:
+            self.write_patch(patch.from_folder(folder))
+        except core.StickError as e:
+            messagebox.showerror(APP, str(e))
+
+    def write_patch(self, pt):
+        d = self.selected_drive()
+        try:
+            changed = patch.check(pt, d.root)
+        except (core.StickError, OSError) as e:
+            messagebox.showerror(APP, "不能写小补丁。\n\n%s" % e)
+            return
+        if not changed:
+            messagebox.showinfo(APP, "盘上已经是 %s，不用写。" % pt.version)
+            return
+        if not messagebox.askyesno(APP, "更新 %s（%s）上的 %d 个文件？\n\n版本 %s\n%s\n\n旧文件会先备份到盘上的 %s* 文件夹。" % (
+                d.root, d.label or "无卷标", len(changed), pt.version,
+                "\n".join(changed[:12]) + ("\n…" if len(changed) > 12 else ""), core.OLD_PREFIX)):
+            return
+        self.busy = True
+        self.update_state()
+        self.log("—— 开始写小补丁 %s" % d.root)
+        self._run(lambda: self.log(_done_text(patch.write(pt, d.root, log=self.log))))
+
+    def _run(self, job):
         def work():
             try:
-                bad = core.write_plan(plan, target, log=self.log, stick=stick)
-                self.log("完成：没有问题，可以安全弹出后插到车上。" if not bad else "完成，但有 %d 个校验问题，请重新写入。" % bad)
-                if not stick:
-                    self.log("把导出文件夹里的全部内容（含两个 .up 文件）拷到 FAT32 U 盘根目录即可。")
+                job()
             except core.StickError as e:
                 self.log("失败：%s" % e)
             except OSError as e:
@@ -491,6 +540,10 @@ class App(tk.Tk):
 
 
 _DONE = object()
+
+
+def _done_text(bad):
+    return "完成：没有问题，可以安全弹出后插到车上。" if not bad else "完成，但有 %d 个校验问题，请重新写入。" % bad
 
 
 def main():
