@@ -36,5 +36,5 @@
 - 数字车速下方加行驶状态条（停止 / 低速 / 通常 / 急速），设置页「行駛狀態」可关。
 - 波形的转速上限是 4500（表盘仍是 9000），超过时曲线停在上沿。
 - 波形只在两处断开：某个样本没有该数值，或超过 3 秒没有新样本。原先隔 1 秒就断，静止怠速时 `live.json` 每秒只变一次，曲线会碎成几段。自动启停时没有转速广播、滑行断油时没有喷油脉冲，这些时段仍留空。
-- 封面底图来自本机的 `ui/design/covers.local.js`（git 忽略），打包时写进 `index.html`。公开发布的包要用 `COVERS=0` 打包（`tools/build_bundle.sh` 同样认这个变量）。车上打开后，`trial.log` 会有一行 `trial-cover-<样式>-ok-<毫秒>` 或 `-failed-`；失败时只是没有底图。
+- 封面底图来自本机的 `ui/design/covers.local.js`（git 忽略），默认不打包；只给自己的车用时加 `COVERS=1`，会写进 `index.html`（`tools/build_bundle.sh` 同样认这个变量），这样的包不能公开。车上打开后，`trial.log` 会有一行 `trial-cover-<样式>-ok-<毫秒>` 或 `-failed-`；失败时只是没有底图。
 - 测试：`node --test au/ui/trial/analog.test.js`，用假画布和假时钟运行真正的页面脚本，画布只提供 Opera 12 有的接口。

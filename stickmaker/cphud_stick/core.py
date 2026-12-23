@@ -130,7 +130,8 @@ class Source:
             raise StickError("这个文件夹不是成品（缺少 %s）。请选 build_bundle.sh 生成的 bundle，或一份完整的 U 盘内容。"
                              % ", ".join(self.missing(core)[:3]))
         n = sum(1 for ft in self.features["features"] if self.available(ft))
-        return "%s · 可用功能 %d/%d" % (self.base_version(), n, len(self.features["features"]))
+        return "%s · 可用功能 %d/%d%s" % (self.base_version(), n, len(self.features["features"]),
+                                      " · 含本机封面底图" if self.info.get("covers") else "")
 
 
 # ----------------------------------------------------------------------------- plan --
@@ -368,6 +369,13 @@ def program_files_on(target):
     return sorted(set(found))
 
 
+def manifest_bytes(plan, files):
+    """cphud-stick.json for a stick with these files (stick path -> sha256)."""
+    return json.dumps({"made_by": "cphud stickmaker", "version": plan.version, "features": plan.features,
+                       "time": time.strftime("%Y-%m-%d %H:%M:%S"), "up_triggers": getattr(plan, "up_triggers", True),
+                       "files": files}, ensure_ascii=False, indent=1).encode("utf-8")
+
+
 def write_plan(plan, target, log=print, stick=True):
     """Write plan into target (a stick root or an empty folder). Earlier program files are
     moved to _cphud-old-<time>/ on the same disk; recordings and the pairing record stay."""
@@ -423,10 +431,8 @@ def write_plan(plan, target, log=print, stick=True):
         for name in UP_NAMES:              # also in an exported folder: copied to a stick as they are
             with open(os.path.join(target, name), "wb"):
                 pass
-    manifest = {"made_by": "cphud stickmaker", "version": plan.version, "features": plan.features,
-                "time": time.strftime("%Y-%m-%d %H:%M:%S"), "up_triggers": up, "files": written}
-    with open(os.path.join(target, MANIFEST), "w", encoding="utf-8", newline="\n") as f:
-        json.dump(manifest, f, ensure_ascii=False, indent=1)
+    with open(os.path.join(target, MANIFEST), "wb") as f:
+        f.write(manifest_bytes(plan, written))
         f.flush()
         os.fsync(f.fileno())
     return verify(target, stick=stick, log=log)

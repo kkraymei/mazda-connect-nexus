@@ -11,8 +11,9 @@
 # it au/hicar/pinned/hicar-view is used).
 #   TESTS=0          skip the devkit test suites (they run when devkit/ is next to product/)
 #   WITH_DIAG=0|1    leave out / insist on the diagnostics (default: included when devkit/ has them)
-#   FORCE=1          replace an existing output folder
-#   COVERS=0         leave the local cover pictures out of the gauge page: always for a published bundle
+#   FORCE=1          replace an existing bundle; it stays as it is until the new one is complete
+#   COVERS=1         put the local cover pictures in the gauge page: for your own car only, never for a
+#                    published bundle (left out by default)
 #   CN=auto|0|1      the CN (Desay SV G5) parts in cn/: built when Zig is there (ZIG, default ~/zig/zig);
 #                    their qemu tests run when the G5 root is there too (G5ROOT, devkit/cn/mkroot.sh)
 set -eu
@@ -32,10 +33,13 @@ die() { echo "build_bundle: $*" >&2; exit 1; }
 command -v node > /dev/null || die "node is needed for the gauge page"
 if [ -e "$OUT" ]; then
     [ "${FORCE:-0}" = 1 ] || die "$OUT exists (FORCE=1 replaces it)"
-    rm -rf "$OUT"
+    [ -f "$OUT/bundle.json" ] || die "$OUT is not a bundle (no bundle.json): not replaced"
 fi
+DEST=$OUT                                       # laid out in OUT, next to it, and renamed when complete
+OUT=
 LOGS=$(mktemp -d)
-trap 'rm -rf "$LOGS"' EXIT
+trap 'rm -rf "$LOGS" ${OUT:+"$OUT"}' EXIT
+trap 'exit 1' HUP INT TERM
 
 # --- tests (full checkout only) ------------------------------------------------------------
 if [ "$TESTS" = 1 ] && [ -d "$DEV/au/test" ]; then
@@ -95,7 +99,10 @@ node "$P/au/ui/trial/package.js" "$LOGS/gauge" > "$LOGS/gauge.log" 2>&1 || { cat
 grep '^with ' "$LOGS/gauge.log" | sed 's/^/   /' || :
 
 # --- lay out -------------------------------------------------------------------------------
-echo "== bundle $OUT"
+echo "== bundle $DEST"
+mkdir -p "$(dirname "$DEST")"
+OUT=$(mktemp -d "$(dirname "$DEST")/.building-XXXXXX")
+chmod 755 "$OUT"
 A=$OUT/cphud-au
 mkdir -p "$A/hicar" "$A/iap2" "$OUT/cphud-gauge-trial"
 U=$P/au/usb
@@ -136,17 +143,34 @@ fi
 # Scripts run under busybox sh on the unit: no CR may slip in from a Windows checkout.
 if grep -rlI "$(printf '\r')" "$OUT" > "$LOGS/cr" 2>/dev/null; then cat "$LOGS/cr"; die "CR line endings in the files above"; fi
 GIT=$(git -C "$P" describe --always --dirty 2>/dev/null || echo unknown)
-python3 - "$OUT" "$VER" "$GIT" <<'PYEOF'
+COVERS_IN=0
+if grep -q '^with the local cover pictures' "$LOGS/gauge.log"; then COVERS_IN=1; fi
+python3 - "$OUT" "$VER" "$GIT" "$COVERS_IN" <<'PYEOF'
 import hashlib, json, os, sys, time
-root, ver, git = sys.argv[1:4]
+root, ver, git, covers = sys.argv[1:5]
 files = {}
 for d, _, names in os.walk(root):
     for n in sorted(names):
         p = os.path.join(d, n)
         files[os.path.relpath(p, root).replace(os.sep, "/")] = hashlib.sha256(open(p, "rb").read()).hexdigest()
-json.dump({"version": ver, "git": git, "built": time.strftime("%Y-%m-%d %H:%M:%S"), "files": files},
+json.dump({"version": ver, "git": git, "built": time.strftime("%Y-%m-%d %H:%M:%S"),
+           "covers": covers == "1", "files": files},
           open(os.path.join(root, "bundle.json"), "w"), indent=1, sort_keys=True)
 print("   %d files" % len(files))
 PYEOF
-echo "== done: $OUT"
+# --- take the place of the old one, which comes back if that fails ---------------------------
+trap '' HUP INT TERM
+OLD=
+if [ -e "$DEST" ]; then
+    OLD=$OUT.old
+    mv "$DEST" "$OLD" || die "cannot move $DEST (is it open somewhere?): it stays as it was"
+fi
+if ! mv "$OUT" "$DEST"; then
+    if [ -n "$OLD" ]; then mv "$OLD" "$DEST" || die "the old bundle is in $OLD"; fi
+    die "cannot put the new bundle at $DEST"
+fi
+OUT=
+if [ -n "$OLD" ]; then rm -rf "$OLD"; fi
+echo "== done: $DEST"
+if [ "$COVERS_IN" = 1 ]; then echo "   with the local cover pictures: do not publish this bundle"; fi
 echo "   open the stick maker (product/stickmaker/StickMaker.cmd) and pick this folder as the source"
