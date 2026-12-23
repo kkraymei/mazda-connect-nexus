@@ -902,13 +902,14 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     traceVersion++;
   }
   // Keep both scope frames aligned to the FC dial columns' midpoint.
-  var SCOPE_X = 144;
+  var SCOPE_X = 144, SCOPE_H = 74, PANEL_BOTTOM = 468, SCOPE_Y = PANEL_BOTTOM - SCOPE_H;
   function sensorPanel(T, s) {
-    var fd = T === FD, size = fd ? 116 : 92, x = 74 - size / 2, y = 468 - size;
-    var count = fd ? 3 : 2, row = (size - 20) / count, i, cy;
+    var fd = T === FD, size = 116, x = 74 - size / 2;
+    var height = fd ? size : SCOPE_H, y = PANEL_BOTTOM - height;
+    var count = fd ? 3 : 2, row = (height - 20) / count, i, cy;
     if (isBase()) {
-      c.fillStyle = T.face; c.fillRect(x, y, size, size);
-      c.lineWidth = 1; c.strokeStyle = T.rim; c.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
+      c.fillStyle = T.face; c.fillRect(x, y, size, height);
+      c.lineWidth = 1; c.strokeStyle = T.rim; c.strokeRect(x + 0.5, y + 0.5, size - 1, height - 1);
       c.fillStyle = T.label; c.fillRect(x, y, size, 16);
       txt('MONITOR', x + 6, y + 9, fnt(11, NUM), T.bg, 'left');
       hatch(x + size - 25, y + 3, 20, 10, T.bg);
@@ -933,10 +934,10 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     var i, x, y;
     c.save();
     if (isBase()) {
-      cutBox(SCOPE_X + 0.5, 395.5, 564 - SCOPE_X, 73, 10);
+      cutBox(SCOPE_X + 0.5, SCOPE_Y + 0.5, 564 - SCOPE_X, SCOPE_H - 1, 10);
       c.fillStyle = T === FD ? '#f4faff' : '#10080d'; c.fill();
       c.strokeStyle = T.rim; c.lineWidth = 1; c.stroke();
-      c.fillStyle = T.label; c.fillRect(SCOPE_X + 1, 396, 85, 15);
+      c.fillStyle = T.label; c.fillRect(SCOPE_X + 1, SCOPE_Y + 1, 85, 15);
 
       txt('DUAL SCOPE', SCOPE_X + 43, 404, fnt(11, NUM), T.bg);
       for (i = 0; i <= 8; i++) {
@@ -1038,7 +1039,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
       key: function (s) { return String(Math.round(speedRatio(s) * barCells())); },
       draw: function (s) { speedBand(s, x0, 'bar'); } });
     if (SET.pace) list.push({ rects: [[W - 172, 108, 156, 30]], key: paceOf, draw: paceStrip });
-    list.push({ rects: [T === FD ? [50, 369, 81, 98] : [61, 393, 58, 74]],
+    list.push({ rects: [T === FD ? [50, 369, 81, 98] : [50, SCOPE_Y + 17, 81, SCOPE_H - 18]],
       key: function (s) { return [s.intake, s.cool, T === FD ? s.socRaw : null].join(); },
       draw: function (s) { sensorPanel(T, s); } });
     list.push({ rects: [[SCOPE_X + 91, 413, 303, 51]],
