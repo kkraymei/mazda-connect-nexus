@@ -9,6 +9,7 @@
 html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
 canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
 </style>
+<script src="covers.local.js"></script>
 </head>
 <body>
 <canvas id="c" width="800" height="480"></canvas>
@@ -20,9 +21,10 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
    FC: Unit-02 scarlet rims, amber cells, warm white numerals and red warning zones.
    FD: Rei blue on white, deep blue numerals and crimson warning cells.
    Centre: tachometer 0-9000 rpm (7000-9000 red), rpm in the middle. Right: G meter (direction ring, G ball with
-   trail and per-direction peaks, combined G). Small dials: intake air, coolant, fuel flow,
-   battery charge with inferred i-stop (FC). Lamp row: gear, handbrake, i-stop readiness (FD), turning. The handbrake
-   message is not yet verified on this car.
+   trail and per-direction peaks, combined G). Small dials: intake air, estimated torque, fuel flow,
+   battery charge with inferred i-stop (FC). Along the bottom: rpm and fuel flow over the last 30 s, and the
+   gear panel (mode, lever, gear or parking brake). The handbrake message is not yet verified on this car.
+   Behind it all, faintly: a cover picture, if covers.local.js is there (kept out of git).
    ES5 + Canvas 2D only (the CMU's Opera 12): no setLineDash, no CSS variables.
    Text is the CMU's own fonts only (MYingHeiT, Tipperary, served from mzd-emu/jci/fonts here).
    A settings page shared by both designs switches parts on and off (press or stick down opens it).
@@ -47,8 +49,8 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     document.getElementsByTagName('head')[0].appendChild(ff);
   }());
   // ---- settings shared by FC and FD (kept in localStorage; the settings page edits them) --------
-  var SET_DEF = { design: 'fc', vmax: 0, status: true, bar: true, digits: true, heading: true, trail: true,
-                  peak: true, roll: true, lamps: true, hex: true, glow: true };
+  var SET_DEF = { design: 'fc', vmax: 1, status: true, bar: true, digits: true, pace: true, heading: true, trail: true,
+                  peak: true, roll: true, lamps: true, glow: true };
   var SET = {}, SET_KEY = 'cphud-analog-settings';
   function setDefaults() { for (var k in SET_DEF) SET[k] = SET_DEF[k]; }
   setDefaults();
@@ -57,7 +59,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     if (saved) for (var sk in SET_DEF) if (typeof saved[sk] === typeof SET_DEF[sk]) SET[sk] = saved[sk];
   } catch (err) { /* no storage: defaults */ }
   if (SET.design !== 'fd') SET.design = 'fc';
-  if (!(SET.vmax >= 0 && SET.vmax <= 2)) SET.vmax = 0;
+  if (!(SET.vmax >= 0 && SET.vmax <= 2)) SET.vmax = SET_DEF.vmax;
   var setVer = { n: 0 };                             // counts changes, so the loop need not compare them all
   function saveSettings() { setVer.n++; try { window.localStorage.setItem(SET_KEY, JSON.stringify(SET)); } catch (err) { } }
 
@@ -298,7 +300,8 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     if (warmFrame) {
       // Leave 8 px between the hexagon tips and the inner edge of the RPM ring.
       if (!isBase()) badgeImage(cx, cy, d.ro - d.w - 8);
-      if (sp.arc && SET.heading) headingArc(T, cx, cy, d.ro, sp.arc, s.heading);
+      if (HP) hpArc(T, cx, cy, d.ro, sp.arc, s);
+      else if (sp.arc && SET.heading) headingArc(T, cx, cy, d.ro, sp.arc, s.heading);
       return;
     }
     for (k = 0; k <= 9; k++) lab.push([k * 1000, String(k), null, k >= 7 ? T.zone : null]);
@@ -310,7 +313,42 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
       var hot = s.rpm !== null && s.rpm >= 7000;
       txt(s.rpm === null ? '—' : String(Math.round(s.rpm / 10) * 10), cx, cy, fnt(60, NUM), hot ? T.zone : T.num, 'center', hot ? T.zoneGlow : T.numGlow, 10);
     }
-    if (sp.arc && SET.heading) headingArc(T, cx, cy, R - 8, sp.arc, s.heading);
+    if (HP) hpArc(T, cx, cy, R - 8, sp.arc, s);
+    else if (sp.arc && SET.heading) headingArc(T, cx, cy, R - 8, sp.arc, s.heading);
+  }
+  // Estimated engine torque, Nm. Fitted offline to 46 recorded drives against the power worked out from
+  // speed and acceleration (devkit/au/tools/power_trial.py): it rises more slowly past 0.12 mL of fuel a
+  // revolution. Typically within 10-15 % when pulling, too high near full throttle, where it is held at
+  // the engine's published 420 Nm. Fuel flow is a two-second mean. Idling at a standstill counts as 0:
+  // one fuel pulse more or less there moves it by 20 Nm.
+  var NM_MAX = 420;
+  function estNm(s) {
+    if (s.flow === null || !(s.rpm > 400)) return null;
+    if (s.speed < 1 && s.rpm < 1000) return 0;
+    var u = s.flow * 1000 / 60 / s.rpm;              // mL a revolution
+    return clamp(2053 * Math.min(u, 0.12) + 929 * Math.max(u - 0.12, 0) - 41, 0, NM_MAX);
+  }
+  // Preview only (?hp=1): the same as power, in the gap at the bottom of the tachometer, where the heading
+  // tape would be (the car sends no heading).
+  var HP = /[?&]hp=1(&|$)/.test(q), HP_TOP = 240, HP_CELLS = 12;
+  function estHp(s) {
+    var nm = estNm(s);
+    return nm === null ? null : nm * s.rpm / 9549.3 / 0.7457;
+  }
+  function hpShown(s) { var v = estHp(s); return v === null ? null : v < 5 ? 0 : Math.round(v / 5) * 5; }   // idling is 2-3 hp
+  function hpArc(T, cx, cy, ro, a, s) {
+    var v = isBase() ? HP_TOP : hpShown(s), st = 2 * a.half / HP_CELLS, i, a1;
+    c.beginPath();
+    for (i = 0; i < HP_CELLS && (i + 0.5) * HP_TOP / HP_CELLS <= v; i++) {     // left to right
+      a1 = 90 + a.half - i * st;
+      addSector(cx, cy, ro - 13, ro, a1 - st + 0.6, a1 - 0.6);
+    }
+    c.fillStyle = isBase() ? T.off : T.lit;
+    if (!isBase() && v) glowOn(T.litGlow, 8);
+    c.fill(); noGlow();
+    if (warmFrame) return;                           // the warm-up badge covers the rest
+    if (isBase()) duo('估算馬力', 'HP', cx, cy + 98, 12, 10, T.dim, 'center');
+    else txt(v === null ? '—' : String(v), cx, cy + 74, fnt(26, NUM), T.num, 'center', T.numGlow, 6);
   }
   // Heading on an arc in the gap at the bottom of the tachometer, like a heading tape bent round
   // the dial: the current heading sits under the bright centre mark, east of it to the right.
@@ -545,33 +583,22 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
       c.restore();
     }
   }
+  var SHOW_AUX_LAMPS = false; // Turn and i-stop indicators only.
   function lamps(T, s) {
     if (T === FD) txt('I-STOP', 347, LAMP_Y, fnt(22, NUM), s.istop ? '#00735e' : T.off);
     txt('轉彎', T === FD ? 460 : 400, LAMP_Y, fnt(22, CJK, '900'),
         Math.abs(s.yaw) > 4 ? (T === FD ? '#00735e' : '#4dff9a') : T.off);
   }
-  // Faint hexagon grid on the background (as on the gauge page), drawn into the base layer only, so
-  // every dial face and panel covers it.
-  function hexGrid(T) {
-    if (!isBase()) return;
+  function background(T) {
     c.fillStyle = T.bg; c.fillRect(0, 0, W, H);
-    if (!SET.hex) return;
-    var r = 22, w = Math.sqrt(3) * r, x, y, row, k, a;
-    c.strokeStyle = T.hex; c.lineWidth = 1; c.beginPath();
-    for (row = 0, y = 0; y < H + r; row++, y += r * 1.5) {
-      for (x = (row % 2) * w / 2; x < W + w; x += w) {
-        for (k = 0; k < 6; k++) {
-          a = Math.PI / 3 * k + Math.PI / 6;
-          if (k === 0) c.moveTo(x + r * Math.cos(a), y + r * Math.sin(a)); else c.lineTo(x + r * Math.cos(a), y + r * Math.sin(a));
-        }
-        c.closePath();
-      }
-    }
-    c.stroke();
   }
   function pod(T, x, y, R) {                         // flat face with a thin rim
     if (!isBase()) return;
     circle(x, y, R); c.fillStyle = T.face; c.fill();
+    if (coverLayer) {
+      c.save(); c.clip(); c.globalAlpha = 0.11;
+      c.drawImage(coverLayer, 0, 0); c.restore();
+    }
     c.strokeStyle = T.rim; c.lineWidth = 2;
     if (T.rimGlow) { glowOn(T.rimGlow, 8); }
     c.stroke(); noGlow();
@@ -591,7 +618,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     // 270 degree ring, number in the middle, name in the gap at the bottom. half: the widget's box
     var d = smallSpec(cx, cy, R, sp), lit = v === null ? sp.min : clamp(v, sp.min, sp.max);   // null: no reading, nothing lit
     if (!isBase()) {
-      ringImage(T, id, d, lit, [Math.round(cx) - half, Math.round(cy) - half, 2 * half, 2 * half], id === 'flow' ? 10 : 3);
+      ringImage(T, id, d, lit, [Math.round(cx) - half, Math.round(cy) - half, 2 * half, 2 * half], id === 'flow' || id === 'torque' ? 10 : 3);
       if (stopped) stopLamp(cx, cy);
       else txt(v === null ? '—' : sp.fmt(v), cx, cy - 4, fnt(R * 0.46, NUM), T.num, 'center', T.numGlow, 6);
       return;
@@ -605,10 +632,9 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
   var SMALL = {
     intake: { min: 0, max: 80, unit: '°C', zh: '進氣', en: 'INTAKE', zones: [[60, 80]],
               fmt: function (v) { return v.toFixed(0); } },
-    // SMDB EngClnt_Te_Actl - 40 = degC (verified on this car: 52 -> 93 C cold start). Red from
-    // 105 C; the gauge page's overheat warning is at 110 C.
-    coolant: { min: 30, max: 130, unit: '°C', zh: '水溫', en: 'COOLANT', zones: [[105, 130]],
-               fmt: function (v) { return v.toFixed(0); } },
+    // In place of the coolant dial since 12-23 (user decision); coolant still drives the warm-up badge.
+    torque: { min: 0, max: NM_MAX, unit: 'Nm', zh: '估算扭矩', en: 'TORQUE', zones: [],
+              fmt: function (v) { return String(Math.round(v / 10) * 10); } },
     // SMDB Battery_StateOfCharge: raw / 200 x 100 % (MZD Speedometer); 254 = i-stop error, 255 = no
     // value. This car reads 133-163 (67-82 %). No warning zone: the ring fills from 0, so a low-end
     // zone would always be lit.
@@ -687,7 +713,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     // pill
     var ly = y + h - 20;
     rrect(x + 0.5, ly + 0.5, w - 1, 19, 9.5); c.fillStyle = col; c.fill();
-    duo(st.sub, st.warn ? '// WARNING' : '// MODE', x + w / 2, ly + 10.5, 12, 9, st.ink, 'center');
+    duo(st.sub, st.warn ? '// WARNING' : '// MODE', x + w / 2, ly + 10.5, st.warn ? 11 : 12, 9, st.ink, 'center');
   }
 
   // FD: a hexagon like the MAGI board (outer ruled hexagon, filled inner hexagon, a boxed mode tag),
@@ -835,7 +861,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     title: '#ff6742', num: '#fff1d8', numGlow: 'rgba(255,104,40,.42)', label: '#ffba62', dim: '#cf897d',
     lit: '#ff941f', litGlow: 'rgba(255,102,0,.68)', off: '#482229', mid: '#a33a2d',
     zone: '#ff344b', zoneGlow: 'rgba(255,12,40,.75)', zoneOff: '#621522', tell: '#ffdf45',
-    window: '#10090d', cell: '#36161b', digit: '#ffe19a', foot: '#cd8277', hex: 'rgba(240,38,28,.16)'
+    window: '#10090d', cell: '#36161b', digit: '#ffe19a', foot: '#cd8277'
   };
   var MAIN = { cx: 420, cy: 240, cR: 134, rx: 680, ry: 252, rR: 104 };
   var TACH = { a0: 135, sweep: 270, arc: { half: 31, labels: 24, k: 0.45, dy: 66, frame: true } };
@@ -861,6 +887,135 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
       return v === null ? 'n' : litCells(d, clamp(v, sp.min, sp.max)) + '|' + sp.fmt(v) + (stop && s.autoStopped ? 's' : '');
     }, draw: function (s) { smallDial(T, id, cx, cy, R, half, sp, get(s), stop && s.autoStopped); } };
   }
+  // Half-second samples, newest at the right. Never interpolate across outages: a sample without the
+  // value, or no sample for over 3 s (when the page counts the data as lost). Shorter spacing is normal:
+  // standing still, live.json changes once a second only, and a slow poll adds to that.
+  var traces = [], traceVersion = 0, TRACE_GAP = 6;
+  // Top of the rpm curve, half the dial's: recorded drives peak at 2300-3030 rpm. Above it the curve stays at the top.
+  var TRACE_RPM = 4500;
+  function recordTrace(s, t) {
+    var slot = Math.floor(t * 2), last = traces[traces.length - 1];
+    if (last && slot === last.slot) return;
+    if (last && slot < last.slot) traces = [];
+    while (traces.length && traces[0].slot < slot - 60) traces.shift();
+    traces.push({ slot: slot, rpm: s.rpm, flow: s.flow });
+    traceVersion++;
+  }
+  // Keep both scope frames aligned to the FC dial columns' midpoint.
+  var SCOPE_X = 144;
+  function sensorPanel(T, s) {
+    var fd = T === FD, size = fd ? 116 : 92, x = 74 - size / 2, y = 468 - size;
+    var count = fd ? 3 : 2, row = (size - 20) / count, i, cy;
+    if (isBase()) {
+      c.fillStyle = T.face; c.fillRect(x, y, size, size);
+      c.lineWidth = 1; c.strokeStyle = T.rim; c.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
+      c.fillStyle = T.label; c.fillRect(x, y, size, 16);
+      txt('MONITOR', x + 6, y + 9, fnt(11, NUM), T.bg, 'left');
+      hatch(x + size - 25, y + 3, 20, 10, T.bg);
+    }
+    for (i = 0; i < count; i++) {
+      var k = i + 3 - count;
+      cy = y + 18 + (i + 0.5) * row;
+      if (isBase()) {
+        if (i) { c.fillStyle = T.off; c.fillRect(x + 5, cy - row / 2, size - 10, 1); }
+        txt(['電瓶', '進氣', '水溫'][k], x + 6, cy, fnt(13, CJK), T.label, 'left');
+      } else {
+        var v = k === 0 ? socPct(s.socRaw) : k === 1 ? s.intake : s.cool;
+        txt(v == null ? '—' : v.toFixed(0) + (k === 0 ? '%' : '°C'),
+            x + size - 6, cy, fnt(fd ? 19 : 16, NUM), T.num, 'right');
+      }
+    }
+  }
+  // Shared 30 s timebase, two independent vertical ranges. Cache the graticule.
+  function tracePanel(T) {
+    var rpm = T === FD ? '#075caa' : '#ff9943', fuel = T === FD ? '#00796c' : '#71ffc0';
+    var left = SCOPE_X + 94, div = 37, right = left + 8 * div, end = traces[traces.length - 1];
+    var i, x, y;
+    c.save();
+    if (isBase()) {
+      cutBox(SCOPE_X + 0.5, 395.5, 564 - SCOPE_X, 73, 10);
+      c.fillStyle = T === FD ? '#f4faff' : '#10080d'; c.fill();
+      c.strokeStyle = T.rim; c.lineWidth = 1; c.stroke();
+      c.fillStyle = T.label; c.fillRect(SCOPE_X + 1, 396, 85, 15);
+
+      txt('DUAL SCOPE', SCOPE_X + 43, 404, fnt(11, NUM), T.bg);
+      for (i = 0; i <= 8; i++) {
+        x = left + i * div;
+        c.fillStyle = T.off; c.fillRect(x, 414, 1, 49);
+        if (i % 2 === 0) txt(i === 8 ? 'NOW' : String((i - 8) * 3.75) + 's',
+            x, 405, fnt(10, NUM), T.dim, i ? 'center' : 'left');
+      }
+      for (i = 0; i <= 4; i++) {
+        y = 414 + i * 12;
+        c.fillStyle = i === 2 ? T.mid : T.off; c.fillRect(left, y, 8 * div + 1, 1);
+        if (i % 2) {
+          c.fillStyle = T.dim;
+          for (x = left; x <= right; x += div / 4) c.fillRect(x, y - 1, 1, 3);
+        }
+      }
+      c.fillStyle = T.label; c.fillRect(right, 412, 1, 53);
+      for (i = 0; i < 2; i++) {
+        y = 426 + i * 24;
+        var col = i ? fuel : rpm;
+        c.fillStyle = col; c.fillRect(SCOPE_X + 6, y - 8, 39, 16);
+        txt(i ? 'CH-02' : 'CH-01', SCOPE_X + 25, y + 1, fnt(10, NUM), T.bg);
+        txt(i ? 'L/h' : 'RPM', SCOPE_X + 51, y + 1, fnt(11, NUM), col, 'left');
+        txt(i ? String(SMALL.flow.max) : (TRACE_RPM / 1000) + 'k', 560, y - 6, fnt(9, NUM), T.dim, 'right');
+        txt('0', 560, y + 6, fnt(9, NUM), T.dim, 'right');
+      }
+    } else {
+      line('rpm', TRACE_RPM, rpm, 426);
+      line('flow', SMALL.flow.max, fuel, 450);
+    }
+    c.restore();
+
+    function line(key, max, col, center) {
+      var v, open = false, px, py, n;
+      c.beginPath();
+      for (n = 0; n < traces.length; n++) {
+        v = traces[n][key];
+        if (v == null) { open = false; continue; }
+        px = right - (end.slot - traces[n].slot) * (8 * div / 60);
+        py = center + 9 - 18 * clamp(v / max, 0, 1);
+        if (open && traces[n].slot - traces[n - 1].slot <= TRACE_GAP) c.lineTo(px, py);
+        else c.moveTo(px, py);
+        open = true;
+      }
+      c.strokeStyle = col; c.lineWidth = 2; c.stroke();
+      if (open) {
+        c.fillStyle = col; c.fillRect(right - 2, Math.round(py) - 2, 5, 5);
+      }
+    }
+  }
+  // The STOP / SLOW / NORMAL / RACING row under the speed digits, after the one under the digits of the
+  // show's battery timer.
+  // Slow: under 30 km/h (20 mph). Racing: from 2500 rpm, which the recorded drives pass about 1 % of the
+  // time. Each limit has a margin, so a speed held at one does not flicker.
+  var PACE = 2;
+  var PACES = [['停止', 'STOP'], ['低速', 'SLOW'], ['通常', 'NORMAL'], ['急速', 'RACING']];
+  function paceOf(s) {
+    var slow = MPH ? 20 : 30, rpm = s.rpm || 0;
+    PACE = s.speed < 1 ? 0 : rpm >= (PACE === 3 ? 2200 : 2500) ? 3 : s.speed < slow - (PACE === 2 ? slow / 6 : 0) ? 1 : 2;
+    return PACE;
+  }
+  function paceStrip(s) {
+    var A = speedPalette(), x0 = W - 172, y = 108, w = 39, h = 30, base = isBase(), i, x, on, col, ink;
+    if (base) {
+      c.fillStyle = A.panel; c.fillRect(x0, y, 4 * w, h);
+      c.strokeStyle = A.main; c.lineWidth = 1; c.strokeRect(x0 + 0.5, y + 0.5, 4 * w - 1, h - 1);
+      c.fillStyle = A.border;
+      for (i = 1; i < 4; i++) c.fillRect(x0 + i * w, y + 1, 1, h - 2);
+    }
+    for (i = 0; i < 4; i++) {
+      on = !base && i === PACE;
+      if (!base && !on) continue;
+      x = x0 + i * w; col = i === 3 ? A.red : design === 'fd' ? A.main : '#ff9f1c';
+      ink = !on ? A.dim : i === 3 ? '#fff' : A.panel;
+      if (on) { c.fillStyle = col; c.fillRect(x + 2, y + 2, w - 3, h - 4); }
+      txt(PACES[i][0], x + w / 2 + 0.5, y + 11, fnt(14, CJK, '900'), ink);
+      txt(PACES[i][1], x + w / 2 + 0.5, y + 23, fnt(8, NUM), ink);
+    }
+  }
   function widgetsOf(T, dials) {
     var cx = MAIN.cx, cy = MAIN.cy, R = MAIN.cR, x0 = bandX(), list = [];
     var box = R + 1, out = 151, low = cy + 152;      // the dial's square; the pedal arcs reach 150 from its centre
@@ -869,7 +1024,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
                         [cx - box, cy + box, 2 * box, low - cy - box]],
       key: function (s) {
         return [warmFrame, num(s.rpm, 0.1), s.rpm >= 7000, litCells(tachSpec(cx, cy, R, TACH), s.rpm || 0), num(peak.rpm, 0.02),
-                num(brakePct(s), 1), num(s.demand, 1), num(s.heading, 1)].join();
+                num(brakePct(s), 1), num(s.demand, 1), num(s.heading, 1), HP && hpShown(s)].join();
       }, draw: function (s) { tachDial(T, cx, cy, R, TACH, s); } });
     list.push({ rects: [], key: function (s) {       // the ball and its trail to the pixel: at rest nothing is redrawn
         var S = GM.rb, k = [gMag(s).toFixed(2), gMag(s) > GHOT, litCells(gSpec(0, 0, MAIN.rR, GM), gMag(s)), num(gPos(s.lat), S), num(gPos(s.lon), S), peakVer], i;
@@ -882,28 +1037,76 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     if (SET.bar) list.push({ rects: [[x0, TOP.y + 20, (SET.digits ? W - 184 : W - 16) - x0, 42]],
       key: function (s) { return String(Math.round(speedRatio(s) * barCells())); },
       draw: function (s) { speedBand(s, x0, 'bar'); } });
+    if (SET.pace) list.push({ rects: [[W - 172, 108, 156, 30]], key: paceOf, draw: paceStrip });
+    list.push({ rects: [T === FD ? [50, 369, 81, 98] : [61, 393, 58, 74]],
+      key: function (s) { return [s.intake, s.cool, T === FD ? s.socRaw : null].join(); },
+      draw: function (s) { sensorPanel(T, s); } });
+    list.push({ rects: [[SCOPE_X + 91, 413, 303, 51]],
+      key: function () { return traceVersion; }, draw: function () { tracePanel(T); } });
     if (SET.lamps) {
       list.push({ rects: [[580, 366, 204, 102]], always: function () { return ROLL.moving; },
         key: function (s) { return [s.lever, gearOf(s), s.epbLamp, s.sport].join(); },
         draw: function (s) { gearPanel(T, s); } });
-      list.push({ rects: [[296, LAMP_Y - 18, 194, 36]], key: function (s) { return !!s.istop + '|' + (Math.abs(s.yaw) > 4); },
+      if (SHOW_AUX_LAMPS) list.push({ rects: [[296, LAMP_Y - 18, 194, 36]], key: function (s) { return !!s.istop + '|' + (Math.abs(s.yaw) > 4); },
         draw: function (s) { lamps(T, s); } });
     }
     return list;
   }
-  function bandX() { return !SET.status ? 14 : design === 'fd' ? 172 : 216; }
+  var BAND_X = 172, FC_STATUS_WIDTH = BAND_X - 14 - 16;
+  function bandX() { return SET.status ? BAND_X : 14; }
   // Base layer: small dials (id, x, y, radius, half its box, scale, value, i-stop badge), then the rest.
+  // Optional local One Last Kiss artwork. Decode only the selected theme.
+  var coverTheme = '', coverLayer = null;
+  function drawCover() {
+    if (!window.gaugeCovers || !window.gaugeCovers[design]) return;
+    if (coverTheme !== design) {
+      var key = coverTheme = design, img = new Image();
+      coverLayer = null;
+      img.onload = function () {
+        if (key !== coverTheme) return;
+        var began = Date.now(), layer = null;
+        try { layer = coverPixels(img, key); } catch (err) { /* pixels not readable: no cover */ }
+        // The unit's Opera has not shown this yet: one line in trial.log says if it worked and the ms.
+        if (SOURCE === 'live') new window.Image().src = '/trial-cover-' + key + (layer ? '-ok-' : '-failed-') + (Date.now() - began) + '.gif';
+        if (!layer) return;
+        coverLayer = layer; baseKey = null;
+        if (page === 'gauge') redraw();
+      };
+      img.src = window.gaugeCovers[key];
+    }
+    if (!coverLayer) return;
+    c.save(); c.globalAlpha = design === 'fc' ? 0.31 : 0.36;
+    c.drawImage(coverLayer, 0, 0); c.restore();
+  }
+  function coverPixels(img, key) {
+    var cv = newCanvas(W, H), ctx = cv.getContext('2d');
+    ctx.drawImage(img, 0, 170, 880, 528, key === 'fc' ? 32 : 0, 73, W, H);
+    // Convert the white paper to transparency once, before caching.
+    var pixels = ctx.getImageData(0, 0, W, H), d = pixels.data, i, ink;
+    for (i = 0; i < d.length; i += 4) {
+      ink = 255 - Math.min(d[i], d[i+1], d[i+2]);
+      var x = (i / 4) % W, y = Math.floor(i / (4 * W));
+      var fade = Math.min(1, (y - 73) / 34, key === 'fc' ? (x - 32) / 48 : 1);
+      d[i+3] = Math.max(0, ink - 15) * Math.max(0, fade);
+    }
+    ctx.putImageData(pixels, 0, 0);
+    return cv;
+  }
   function drawBase(T, dials, s) {
-    hexGrid(T);
+    background(T);
+    drawCover();
     dials.forEach(function (d) { smallDial(T, d[0], d[1], d[2], d[3], d[4], d[5], null, false); });
     tachDial(T, MAIN.cx, MAIN.cy, MAIN.cR, TACH, s);
     gDial(T, MAIN.rx, MAIN.ry, MAIN.rR, GM, s);
     speedBand(s, bandX());
+    if (SET.pace) paceStrip(s);
+    sensorPanel(T, s);
+    tracePanel(T);
     if (SET.lamps) gearPanel(T, s);
   }
   var FC_DIALS = [
     ['intake', 78, 180, 56, 59, SMALL.intake, function (s) { return s.intake; }],
-    ['coolant', 210, 180, 56, 59, SMALL.coolant, function (s) { return s.cool; }],
+    ['torque', 210, 180, 56, 59, SMALL.torque, estNm],
     ['battery', 78, 312, 56, 59, SMALL.battery, function (s) { return socPct(s.socRaw); }, true],
     ['flow', 210, 312, 56, 59, SMALL.flow, function (s) { return s.flow; }]
   ];
@@ -914,12 +1117,12 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     title: '#164f78', num: '#103d61', numGlow: 'rgba(120,198,246,.35)', label: '#215f88', dim: '#496f8b',
     lit: '#1686c5', litGlow: 'rgba(68,178,240,.5)', off: '#d8e9f4', mid: '#78b9e1',
     zone: '#c51d42', zoneGlow: 'rgba(229,42,76,.4)', zoneOff: '#f7d7df', tell: '#07385e',
-    window: '#e1f3ff', cell: '#ebf6fd', digit: '#103d61', foot: '#486a83', hex: 'rgba(67,151,210,.11)'
+    window: '#e1f3ff', cell: '#ebf6fd', digit: '#103d61', foot: '#486a83'
   };
   // Equilateral triangle with a vertical base facing the tachometer.
   var FD_DIALS = [
     ['intake', 206, MAIN.cy - 72, 62, 62, SMALL.intake, function (s) { return s.intake; }],
-    ['coolant', 206 - Math.sqrt(3) * 72, MAIN.cy, 62, 62, SMALL.coolant, function (s) { return s.cool; }],
+    ['torque', 206 - Math.sqrt(3) * 72, MAIN.cy, 62, 62, SMALL.torque, estNm],
     ['flow', 206, MAIN.cy + 72, 62, 62, SMALL.flow, function (s) { return s.flow; }]
   ];
 
@@ -933,12 +1136,12 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     { k: 'bar', zh: '速度條', en: 'SPEED BAR' },
     { k: 'vmax', zh: '速度上限', en: 'SPEED MAX', opts: [[0, String(VMAXES[0])], [1, String(VMAXES[1])], [2, String(VMAXES[2])]] },
     { k: 'digits', zh: '數位車速', en: 'DIGITAL SPEED' },
+    { k: 'pace', zh: '行駛狀態', en: 'PACE' },
     { k: 'heading', zh: '方位弧', en: 'HEADING' },
     { k: 'trail', zh: 'G 值軌跡', en: 'G TRAIL' },
     { k: 'peak', zh: '峰值標記', en: 'PEAK HOLD' },
     { k: 'roll', zh: '換檔動畫', en: 'GEAR ROLL' },
     { k: 'lamps', zh: '指示燈列', en: 'INDICATORS' },
-    { k: 'hex', zh: '六角網格', en: 'HEX GRID' },
     { k: 'glow', zh: '發光效果', en: 'GLOW' },
     { k: 'reset', zh: '恢復預設', en: 'RESET' }
   ];
@@ -962,7 +1165,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
   function drawSettings() {
     var T = design === 'fd' ? FD : FC, A = speedPalette(), i, r, col, row, x, y, w = 364, h = 41, on, v, j, label;
     document.body.style.backgroundColor = T.bg;
-    PASS = 'base'; hexGrid(T); PASS = 'live';
+    PASS = 'base'; background(T); PASS = 'live';
     // header
     duo('設定', 'SETTINGS', 24, 36, 30, 13, A.main, 'left', A.glow);
     duo('共用', 'FC / FD', W - 24, 26, 12, 10, A.dim, 'right');
@@ -1050,7 +1253,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
       brake: bp === null ? null : Math.max(0, bp - 152),                     // 152 = pedal released; relative
       yaw: yaw === null ? 0 : (yaw - 2048) / 27,                             // deg/s, left positive
       socRaw: g(SM + 'Battery_StateOfCharge'),
-      intake: temp(g(SM + 'DR_IntakeAirTemp')), cool: temp(g(SM + 'EngClnt_Te_Actl')),
+      intake: temp(g(SM + 'DR_IntakeAirTemp')), cool: temp(g(SM + 'EngClnt_Te_Actl')),   // SMDB: raw - 40 = degC, verified on this car (52 -> 93 C cold start)
       sport: null, // No verified drive mode signal in the CMU feed.
       lever: LEVERS[g(SM + 'TransmChangeLeverPosition')] || null,
       gear: gear !== null && gear >= 1 && gear <= 6 ? gear : null,
@@ -1094,6 +1297,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
         var next = fromSnapshot(snapshot.values);
         next.autoStopped = inferStop(next, snapshot.values[DB.speed]);
         liveS = next;
+        recordTrace(next, Date.now() / 1000);
         hold(liveS); pushTrail(liveS, Date.now() / 1000);
       }
       if (!live) approached = false;
@@ -1161,7 +1365,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
   // The status panel is part of the base layer but comes and goes on its own (CRUISE / NORMAL can flip
   // every few seconds above 60 km/h). Its box without the panel is kept, and one picture per state, so
   // a change copies one picture in instead of drawing the whole base layer again.
-  var STATUS_BOX = { fc: [0, 0, 215, 120], fd: [0, 16, 162, 156] };
+  var STATUS_BOX = { fc: [0, 0, BAND_X - 1, 120], fd: [0, 16, 162, 156] };
   var bare = null, plates = {}, plateKey = null, widgets = [], shown = null;
   function setPlate(s) {                             // true when it changed
     var st = SET.status ? driveState(s).key : '', b = STATUS_BOX[design], was = c;
@@ -1171,7 +1375,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     if (!plates[st]) {
       plates[st] = newCanvas(b[2], b[3]); c = plates[st].getContext('2d');
       c.drawImage(bare, 0, 0); c.save(); c.translate(-b[0], -b[1]); PASS = 'base';
-      if (design === 'fd') statusHex(s, 80, 98, 74); else statusRect(s, 14, 12, 186, 98);
+      if (design === 'fd') statusHex(s, 80, 98, 74); else statusRect(s, 14, 12, FC_STATUS_WIDTH, 98);
       PASS = 'live'; c.restore(); c = was;
     }
     baseCtx.drawImage(plates[st], b[0], b[1]);
@@ -1191,6 +1395,10 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
   function sample(t) {                               // demo data; on the car: the latest snapshot
     trackPeaks(t);
     var s = sim(t);
+    if (!traces.length) {
+      for (var n = 60; n > 0; n--) recordTrace(sim(t - n / 2), t - n / 2);
+    }
+    recordTrace(s, t);
     if (!frozen) pushTrail(s, t);                    // a still frame keeps the trail filled below
     return s;
   }

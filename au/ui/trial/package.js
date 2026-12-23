@@ -11,7 +11,13 @@ function source(relative) { return fs.readFileSync(path.join(au, relative), 'utf
 // three-page gauge (au/ui/page, on hold). The page goes in as it is, with one script line in front of
 // its own that switches it to the car's /live.json (CPHUD.parkTrial).
 function ringGauge() {
-  const html = source('ui/design/analog.html');
+  // The cover pictures are other people's artwork, kept on this computer only (git ignores them).
+  // COVERS=0 leaves them out: always for a package that is published.
+  const local = 'ui/design/covers.local.js';
+  const covers = process.env.COVERS !== '0' && fs.existsSync(path.join(au, local));
+  if (covers) console.log('with the local cover pictures: do not publish (COVERS=0 leaves them out)');
+  const html = source('ui/design/analog.html').replace('<script src="covers.local.js"></script>',
+    () => covers ? '<script>' + source(local) + '</script>' : '');
   const marker = '<canvas id="c" width="800" height="480"></canvas>\n<script>';
   if (html.split(marker).length !== 2) throw new Error('analog.html: canvas / script marker not found');
   return html.replace(marker, () => '<canvas id="c" width="800" height="480"></canvas>\n' +
