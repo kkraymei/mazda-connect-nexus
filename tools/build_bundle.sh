@@ -12,6 +12,7 @@
 #   TESTS=0          skip the devkit test suites (they run when devkit/ is next to product/)
 #   WITH_DIAG=0|1    leave out / insist on the diagnostics (default: included when devkit/ has them)
 #   FORCE=1          replace an existing output folder
+#   COVERS=0         leave the local cover pictures out of the gauge page: always for a published bundle
 #   CN=auto|0|1      the CN (Desay SV G5) parts in cn/: built when Zig is there (ZIG, default ~/zig/zig);
 #                    their qemu tests run when the G5 root is there too (G5ROOT, devkit/cn/mkroot.sh)
 set -eu
@@ -91,6 +92,7 @@ else
 fi
 echo "== gauge page"
 node "$P/au/ui/trial/package.js" "$LOGS/gauge" > "$LOGS/gauge.log" 2>&1 || { cat "$LOGS/gauge.log"; die "gauge package failed"; }
+grep '^with ' "$LOGS/gauge.log" | sed 's/^/   /' || :
 
 # --- lay out -------------------------------------------------------------------------------
 echo "== bundle $OUT"
