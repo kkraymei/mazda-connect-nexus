@@ -59,6 +59,11 @@ if [ -z "$R" ]; then           # never remount anything in the offline test
         /mnt/*|/tmp/mnt/*|/media/*) mount -o remount,rw "$STICK_MNT" 2>/dev/null ;;
     esac
 fi
+# Still mounted? Writing is no proof: with the stick gone its mount point can be left as a plain
+# folder in RAM, and a mkdir -p there brings the log folder back.
+stick_there() {
+    [ -n "$R" ] || awk -v m="$STICK_MNT" '$2 == m { found = 1 } END { exit !found }' /proc/mounts
+}
 # External touch, not ': >': a failed redirection on a special builtin makes
 # a POSIX shell exit on the spot, which would skip the error dialog.
 if ! touch "$HERE/.write-test" 2>/dev/null; then
@@ -377,6 +382,7 @@ case "$ACTION" in
                 echo "$tag $a $b $rest" > "$LAST"
                 case "$tag" in
                     SAVED) echo "$a $b" > "$LAST.saved"
+                           stick_there || continue
                            # New kernel lines + Wi-Fi state for this part (flicker hunting).
                            sh "$HERE/diag.sh" snap "$LOG/diag" "$(printf 'part-%03d' "$a")" 2>/dev/null
                            [ -f "$TF_LOG" ] && cp "$TF_LOG" "$LOG/touchfix.log" 2>/dev/null
@@ -440,7 +446,7 @@ case "$ACTION" in
         echo "unknown action $ACTION" > "$LOG/run.log"; rc=2 ;;
 esac
 
-if ! write_result && [ "$ACTION" = probe ]; then
+if ! { write_result && stick_there; } && [ "$ACTION" = probe ]; then
     # Normal end of a recording: the stick was pulled, so nothing more can be
     # written. Everything up to the last "Saved part" note is on the stick.
     n_saved=0; t_saved=0
