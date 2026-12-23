@@ -19,6 +19,12 @@
 //     nothing paged it for repeat_s seconds, so it stays up. [AU 0.3.12] On the car (0.3.11,
 //     2026-12-02) every page brought the strip back and it hid again after a few seconds; the
 //     user wants it to stay, so the default is 6 s (the 0.3.4 value). A re-page may blink.
+//   * the current road goes missing: keep it while the car has not moved kHoldM since it was last
+//     known. [AU 0.3.14] An iPhone in a standing car sends no route updates, so after 6 s at a red
+//     light the hand-off file was stale and the strip went back to "To <next road>" (15 of 22
+//     losses in the drives to 2026-12-20: 0-3 m between losing the road and having it again);
+//   * lost all the same: a leg that has shown its road gets it back down to kResumeM before near_m,
+//     not only beyond far_m.
 // The current road is unusable when the hand-off file is stale, the text has no ASCII letter
 // or digit after the HUD-font filter (Chinese only), or it is "Unnamed Road".
 //
@@ -35,6 +41,9 @@
 namespace cphud {
 
 constexpr long kMinGapSec = 5;   // shortest time between a page and a switch to / rename of the current road
+constexpr long kHoldM = 50;      // a missing current road is kept while the distance moved no more than this
+constexpr long kHoldSec = 300;   // and no longer than this (nothing at all from the phone any more)
+constexpr long kResumeM = 100;   // a leg that showed its road resumes it from near_m + this
 
 struct StreetCfg {
     bool on = true;
@@ -104,6 +113,9 @@ struct StreetPager {
     long paged_at = 0;        // last sync_bit change, any cause
     long turn_at = 0;         // last maneuver change (after_s counts from here)
     char shown[128] = {};     // current road on the strip (HUD-font filtered)
+    bool resume = false;      // this leg has shown its road and not come within near_m since
+    long known_m = 0;         // distance to the maneuver and time when the shown road was last known
+    long known_at = 0;
     long repeats = 0;         // repeat_s re-pages since the last other action (for the log)
 };
 
@@ -113,11 +125,11 @@ enum StreetAct {
     STREET_RENAMED,           // current road changed (page)
     STREET_REPEAT,            // repeat_s re-page of the strip as it is
     STREET_TO_NEXT,           // near the maneuver: back to "To <next>" (page)
-    STREET_LOST,              // current road gone (stale / unusable): back to next, no page
+    STREET_LOST,              // current road gone (stale / unusable) and the car moved on: back to next, no page
 };
 
 // No maneuver on the HUD (blank frame, route over): forget everything.
-inline void street_reset(StreetPager *p) { p->current = false; p->shown[0] = '\0'; }
+inline void street_reset(StreetPager *p) { p->current = false; p->resume = false; p->shown[0] = '\0'; }
 
 // One HUD push with a maneuver shown.
 //   turn_changed: the next maneuver changed (send_one pages it anyway)
@@ -130,8 +142,7 @@ inline StreetAct street_update(StreetPager *p, const StreetCfg &c, bool turn_cha
 {
     *bump = false;
     if (turn_changed) {
-        p->current = false;
-        p->shown[0] = '\0';
+        street_reset(p);
         p->paged_at = now;
         p->turn_at = now;
         return STREET_KEEP;
@@ -139,13 +150,23 @@ inline StreetAct street_update(StreetPager *p, const StreetCfg &c, bool turn_cha
     if (paged) p->paged_at = now;
     if (!c.on) return STREET_KEEP;
 
-    const bool usable = street_usable(road);
     const bool known = dist_m >= 0;
+    bool usable = street_usable(road);
+    if (p->current && known) {
+        const long moved = dist_m > p->known_m ? dist_m - p->known_m : p->known_m - dist_m;
+        if (usable) {
+            p->known_m = dist_m;
+            p->known_at = now;
+        } else if (moved <= kHoldM && now - p->known_at <= kHoldSec) {
+            road = p->shown;                       // standing: still on that road
+            usable = true;
+        }
+    }
+    const long from_m = p->resume && c.near_m + kResumeM < c.far_m ? c.near_m + kResumeM : c.far_m;
     StreetAct act = STREET_KEEP;
     if (p->current) {
         if (known && dist_m <= c.near_m) {
-            p->current = false;
-            p->shown[0] = '\0';
+            street_reset(p);
             act = STREET_TO_NEXT;
         } else if (!usable) {
             p->current = false;
@@ -158,9 +179,11 @@ inline StreetAct street_update(StreetPager *p, const StreetCfg &c, bool turn_cha
         } else if (c.repeat_s > 0 && now - p->paged_at >= c.repeat_s) {
             act = STREET_REPEAT;
         }
-    } else if (usable && known && dist_m > c.far_m && now - p->turn_at >= c.after_s &&
+    } else if (usable && known && dist_m > from_m && now - p->turn_at >= c.after_s &&
                now - p->paged_at >= kMinGapSec) {
-        p->current = true;
+        p->current = p->resume = true;
+        p->known_m = dist_m;
+        p->known_at = now;
         snprintf(p->shown, sizeof(p->shown), "%s", road);
         act = STREET_TO_CURRENT;
     } else if (c.repeat_s > 0 && now - p->paged_at >= c.repeat_s) {

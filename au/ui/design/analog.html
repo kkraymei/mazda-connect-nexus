@@ -18,8 +18,8 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
    The layout follows the FC / FD-era clusters (small dials on the left, a large centre dial, a large
    right dial), but each dial is a segmented "digital ring": lit cells show the value, the number sits
    in the middle. Plain solid background and flat faces, no gradients.
-   FC: Unit-02 scarlet rims, amber cells, warm white numerals and red warning zones.
-   FD: Rei blue on white, deep blue numerals and crimson warning cells.
+   RXFC (design 'fc'): Unit-02 scarlet rims, amber cells, warm white numerals and red warning zones.
+   RXFD (design 'fd'): Rei blue on white, deep blue numerals and crimson warning cells.
    Centre: tachometer 0-9000 rpm (7000-9000 red), rpm in the middle. Right: G meter (direction ring, G ball with
    trail and per-direction peaks, combined G). Small dials: intake air, estimated torque, fuel flow,
    battery charge with inferred i-stop (FC). Along the bottom: rpm and fuel flow over the last 30 s, and the
@@ -27,12 +27,13 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
    Behind it all, faintly: a cover picture, if covers.local.js is there (kept out of git).
    ES5 + Canvas 2D only (the CMU's Opera 12): no setLineDash, no CSS variables.
    Text is the CMU's own fonts only (MYingHeiT, Tipperary, served from mzd-emu/jci/fonts here).
-   A settings page shared by both designs switches parts on and off (press or stick down opens it).
+   A settings page (press or stick down) picks the gauge and switches its parts on and off; each gauge
+   keeps its own settings. To add a gauge, add a line to GAUGES.
    Drawing: still parts once into an offscreen layer, moving parts only when a shown value changes
    (see the loop). ?hz=2 makes the demo data change at the car's snapshot rate.
    Data: demo by default; the car's /live.json in the parked trial (CPHUD.parkTrial) or with ?src=live.
-   ?d=fc|fd picks the design, ?t=<seconds> freezes the demo, ?page=settings opens the settings,
-   the design is switched in settings (row 01) only. */
+   ?g=<id> picks the gauge (?d=fc|fd the first one of that design), ?t=<seconds> freezes the demo,
+   ?page=settings opens the settings; on the car the gauge is switched there only. */
 (function () {
   'use strict';
   var q = window.location.search;
@@ -48,20 +49,46 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
       "@font-face{font-family:'Tipperary';font-weight:bold;src:url(" + base + "TipperaryBold.ttf)}";
     document.getElementsByTagName('head')[0].appendChild(ff);
   }());
-  // ---- settings shared by FC and FD (kept in localStorage; the settings page edits them) --------
-  var SET_DEF = { design: 'fc', vmax: 1, status: true, bar: true, digits: true, pace: true, heading: true, trail: true,
+  // ---- the gauges and their settings -----------------------------------------------------------
+  // [2026-12-23] One line per gauge; the settings page lists them in this order. design: what it is
+  // drawn as ('fc' or 'fd': palette, layout, cover picture). def: where its defaults differ from SET_DEF.
+  // Each keeps its own settings, so a gauge added here starts from its design without touching the others.
+  var GAUGES = [
+    { id: 'rxfc', name: 'RXFC', design: 'fc', note: 'RED / AMBER', hint: '暗紅底，琥珀色刻度', def: {} },
+    { id: 'rxfd', name: 'RXFD', design: 'fd', note: 'WHITE / BLUE', hint: '白底，藍色刻度', def: {} }
+  ];
+  var SET_DEF = { vmax: 1, status: true, bar: true, digits: true, pace: true, heading: true, trail: true,
                   peak: true, roll: true, lamps: true, glow: true };
-  var SET = {}, SET_KEY = 'cphud-analog-settings';
-  function setDefaults() { for (var k in SET_DEF) SET[k] = SET_DEF[k]; }
-  setDefaults();
-  try {
-    var saved = JSON.parse(window.localStorage.getItem(SET_KEY) || 'null');
-    if (saved) for (var sk in SET_DEF) if (typeof saved[sk] === typeof SET_DEF[sk]) SET[sk] = saved[sk];
-  } catch (err) { /* no storage: defaults */ }
-  if (SET.design !== 'fd') SET.design = 'fc';
-  if (!(SET.vmax >= 0 && SET.vmax <= 2)) SET.vmax = SET_DEF.vmax;
+  var SET_KEY = 'cphud-gauges', OLD_KEY = 'cphud-analog-settings';   // old: one flat set for both designs
+  var sets = {}, gauge, SET, design, vmaxI;          // SET, design and vmaxI follow the gauge in use
+  function setDefaults(g) {
+    var o = sets[g.id] = {}, k;
+    for (k in SET_DEF) o[k] = g.def.hasOwnProperty(k) ? g.def[k] : SET_DEF[k];
+    return o;
+  }
+  function useGauge(g) { gauge = g; SET = sets[g.id]; design = g.design; vmaxI = SET.vmax; }
+  function findGauge(key, value) {                   // the first match, or nothing
+    for (var i = 0; i < GAUGES.length; i++) if (GAUGES[i][key] === value) return GAUGES[i];
+  }
+  function readStore(key) {
+    try { var v = JSON.parse(window.localStorage.getItem(key) || 'null'); return v && typeof v === 'object' ? v : null; }
+    catch (err) { return null; }                     // no storage, or not ours: defaults
+  }
+  (function () {
+    var now = readStore(SET_KEY), old = now ? null : readStore(OLD_KEY);
+    GAUGES.forEach(function (g) {
+      var o = setDefaults(g), v = old || (now && now.sets && now.sets[g.id]), k;
+      if (v) for (k in SET_DEF) if (typeof v[k] === typeof SET_DEF[k]) o[k] = v[k];
+      if (o.vmax !== 0 && o.vmax !== 1 && o.vmax !== 2) o.vmax = SET_DEF.vmax;
+    });
+    useGauge(findGauge('id', (/[?&]g=(\w+)/.exec(q) || [])[1]) || findGauge('design', (/[?&]d=(fc|fd)/.exec(q) || [])[1]) ||
+      (now && findGauge('id', now.gauge)) || (old && findGauge('design', old.design)) || GAUGES[0]);
+  }());
   var setVer = { n: 0 };                             // counts changes, so the loop need not compare them all
-  function saveSettings() { setVer.n++; try { window.localStorage.setItem(SET_KEY, JSON.stringify(SET)); } catch (err) { } }
+  function saveSettings() {
+    setVer.n++;
+    try { window.localStorage.setItem(SET_KEY, JSON.stringify({ gauge: gauge.id, sets: sets })); } catch (err) { }
+  }
 
   var cv = document.getElementById('c'), c = cv.getContext('2d');
   var W = 800, H = 480, D2R = Math.PI / 180, TAU = Math.PI * 2;
@@ -595,9 +622,9 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
   function pod(T, x, y, R) {                         // flat face with a thin rim
     if (!isBase()) return;
     circle(x, y, R); c.fillStyle = T.face; c.fill();
-    if (coverLayer) {
+    if (coverLayers[design]) {
       c.save(); c.clip(); c.globalAlpha = 0.11;
-      c.drawImage(coverLayer, 0, 0); c.restore();
+      c.drawImage(coverLayers[design], 0, 0); c.restore();
     }
     c.strokeStyle = T.rim; c.lineWidth = 2;
     if (T.rimGlow) { glowOn(T.rimGlow, 8); }
@@ -747,8 +774,8 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
   // Speed unit: km/h, or mph for a car sold in miles (CPHUD.units = 'mph', set by the stick's region;
   // ?units=mph previews it). The page works in the display unit from the signal on.
   var MPH = !!((window.CPHUD && window.CPHUD.units === 'mph') || /[?&]units=mph/.test(q)), SPEED_UNIT = MPH ? 'MPH' : 'KM/H';
-  var VMAXES = MPH ? [110, 160, 200] : [180, 260, 330], vmaxI = VMAXES.indexOf(Number((/[?&]vmax=(\d+)/.exec(q) || [])[1]));
-  if (vmaxI < 0) vmaxI = SET.vmax;
+  var VMAXES = MPH ? [110, 160, 200] : [180, 260, 330], vmaxQ = VMAXES.indexOf(Number((/[?&]vmax=(\d+)/.exec(q) || [])[1]));
+  if (vmaxQ >= 0) vmaxI = SET.vmax = vmaxQ;
   var FC_SPEED = { panel: '#14090c', border: '#86333a', main: '#ff6542', hi: '#ffda49', red: '#ff2946', off: '#452027', dim: '#d38c80',
               glow: 'rgba(255,54,20,.45)', ghost: '#35151b', tick: '#ffda49', slant: 0.07 };
   var TOP = { y: 12, h: 68 };
@@ -857,7 +884,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
   }
   // ---- design FC ------------------------------------------------------------------------------
   var FC = {
-    code: 'FC 二號機', bg: '#10090d', face: '#200e13', rim: '#ed3028', rimGlow: 'rgba(245,32,20,.46)',
+    bg: '#10090d', face: '#200e13', rim: '#ed3028', rimGlow: 'rgba(245,32,20,.46)',
     title: '#ff6742', num: '#fff1d8', numGlow: 'rgba(255,104,40,.42)', label: '#ffba62', dim: '#cf897d',
     lit: '#ff941f', litGlow: 'rgba(255,102,0,.68)', off: '#482229', mid: '#a33a2d',
     zone: '#ff344b', zoneGlow: 'rgba(255,12,40,.75)', zoneOff: '#621522', tell: '#ffdf45',
@@ -1057,27 +1084,28 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
   function bandX() { return SET.status ? BAND_X : 14; }
   // Base layer: small dials (id, x, y, radius, half its box, scale, value, i-stop badge), then the rest.
   // Optional local One Last Kiss artwork. Decode only the selected theme.
-  var coverTheme = '', coverLayer = null;
+  var coverLayers = {};                              // by design: missing = not asked for yet, null = none (yet)
   function drawCover() {
     if (!window.gaugeCovers || !window.gaugeCovers[design]) return;
-    if (coverTheme !== design) {
-      var key = coverTheme = design, img = new Image();
-      coverLayer = null;
+    if (coverLayers[design] === undefined) {         // once per design: the settings page goes back and forth
+      var key = design, img = new Image();
+      coverLayers[key] = null;
       img.onload = function () {
-        if (key !== coverTheme) return;
         var began = Date.now(), layer = null;
         try { layer = coverPixels(img, key); } catch (err) { /* pixels not readable: no cover */ }
         // The unit's Opera has not shown this yet: one line in trial.log says if it worked and the ms.
         if (SOURCE === 'live') new window.Image().src = '/trial-cover-' + key + (layer ? '-ok-' : '-failed-') + (Date.now() - began) + '.gif';
         if (!layer) return;
-        coverLayer = layer; baseKey = null;
+        coverLayers[key] = layer;
+        if (key !== design && page === 'gauge') return;
+        baseKey = null;
         if (page === 'gauge') redraw();
       };
       img.src = window.gaugeCovers[key];
     }
-    if (!coverLayer) return;
+    if (!coverLayers[design]) return;
     c.save(); c.globalAlpha = design === 'fc' ? 0.31 : 0.36;
-    c.drawImage(coverLayer, 0, 0); c.restore();
+    c.drawImage(coverLayers[design], 0, 0); c.restore();
   }
   function coverPixels(img, key) {
     var cv = newCanvas(W, H), ctx = cv.getContext('2d');
@@ -1114,7 +1142,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
 
   // ---- design FD ------------------------------------------------------------------------------
   var FD = {
-    code: 'FD 零號機', bg: '#ffffff', face: '#f7fcff', rim: '#9bd1ef', rimGlow: 'rgba(110,190,239,.36)',
+    bg: '#ffffff', face: '#f7fcff', rim: '#9bd1ef', rimGlow: 'rgba(110,190,239,.36)',
     title: '#164f78', num: '#103d61', numGlow: 'rgba(120,198,246,.35)', label: '#215f88', dim: '#496f8b',
     lit: '#1686c5', litGlow: 'rgba(68,178,240,.5)', off: '#d8e9f4', mid: '#78b9e1',
     zone: '#c51d42', zoneGlow: 'rgba(229,42,76,.4)', zoneOff: '#f7d7df', tell: '#07385e',
@@ -1127,88 +1155,141 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     ['flow', 206, MAIN.cy + 72, 62, 62, SMALL.flow, function (s) { return s.flow; }]
   ];
 
-  // ---- settings page (shared by FC and FD) ----------------------------------------------------
-  // Two columns (seven rows and six); the knob (left / right, N / M) or the stick (down) moves the selection,
-  // a press (Enter) changes the selected setting, stick up / back leaves. Opened from either design
-  // with a press or stick down. ?page=settings&sel=<n> previews it.
-  var ROWS = [
-    { k: 'design', zh: '儀表樣式', en: 'STYLE', opts: [['fc', FC.code], ['fd', FD.code]] },
-    { k: 'status', zh: '狀態顯示', en: 'STATUS' },
-    { k: 'bar', zh: '速度條', en: 'SPEED BAR' },
-    { k: 'vmax', zh: '速度上限', en: 'SPEED MAX', opts: [[0, String(VMAXES[0])], [1, String(VMAXES[1])], [2, String(VMAXES[2])]] },
-    { k: 'digits', zh: '數位車速', en: 'DIGITAL SPEED' },
-    { k: 'pace', zh: '行駛狀態', en: 'PACE' },
-    { k: 'heading', zh: '方位弧', en: 'HEADING' },
-    { k: 'trail', zh: 'G 值軌跡', en: 'G TRAIL' },
-    { k: 'peak', zh: '峰值標記', en: 'PEAK HOLD' },
-    { k: 'roll', zh: '換檔動畫', en: 'GEAR ROLL' },
-    { k: 'lamps', zh: '指示燈列', en: 'INDICATORS' },
-    { k: 'glow', zh: '發光效果', en: 'GLOW' },
-    { k: 'reset', zh: '恢復預設', en: 'RESET' }
+  var SOURCE = (window.CPHUD && window.CPHUD.parkTrial) || /[?&]src=live/.test(q) ? 'live' : 'demo';
+
+  // ---- settings page --------------------------------------------------------------------------
+  // [2026-12-23] Three pages: the gauges, what the gauge shows, its effects. One control, one job:
+  //   knob           the next / previous row, on through all the pages; stops at both ends
+  //   stick left / right   the previous / next page
+  //   press          changes the row: use this gauge, on / off, the next value; reset asks once more
+  //   stick up, Back       to the gauge (trial/overlay.js passes Back on while this page is open)
+  // On the right, a still of the gauge as it now is; on the first page, of the one the knob is on, before
+  // it is used. The settings belong to the gauge in use. ?page=settings&sel=<n> previews it.
+  var PAGES = [
+    { zh: '儀表', en: 'GAUGE', rows: GAUGES.map(function (g) { return { gauge: g, zh: g.name, en: g.note, hint: g.hint }; }) },
+    { zh: '顯示', en: 'DISPLAY', rows: [
+      { k: 'status', zh: '狀態顯示', en: 'STATUS', hint: '左上角的狀態牌：正常、巡航、駐車、警告' },
+      { k: 'bar', zh: '速度條', en: 'SPEED BAR', hint: '上方的橫向車速條' },
+      { k: 'vmax', zh: '速度上限', en: 'SPEED MAX', hint: '車速條的最大刻度', opts: VMAXES },
+      { k: 'digits', zh: '數位車速', en: 'DIGITAL SPEED', hint: '右上角的大字車速' },
+      { k: 'pace', zh: '行駛狀態', en: 'PACE', hint: '車速下方：停止、低速、通常、急速' },
+      { k: 'lamps', zh: '檔位面板', en: 'GEAR PANEL', hint: '右下角的模式與檔位' },
+      { k: 'heading', zh: '方位弧', en: 'HEADING', hint: '轉速表底部的方位刻度', demo: true }     // the car sends no heading
+    ] },
+    { zh: '效果', en: 'EFFECTS', rows: [
+      { k: 'trail', zh: 'G 值軌跡', en: 'G TRAIL', hint: 'G 值球走過的軌跡' },
+      { k: 'peak', zh: '峰值標記', en: 'PEAK HOLD', hint: '轉速與 G 值的最高點' },
+      { k: 'roll', zh: '換檔動畫', en: 'GEAR ROLL', hint: '換檔時檔位數字滾動' },
+      { k: 'glow', zh: '發光效果', en: 'GLOW', hint: '數字與刻度的光暈' },
+      { k: 'reset', zh: '恢復預設', en: 'RESET', hint: '只還原這個儀表的設定' }
+    ] }
   ];
+  var ROWS = [], PAGE_ROWS = 7;                      // every row in knob order, each with its page (p)
+  PAGES.forEach(function (pg, p) {
+    pg.rows = pg.rows.filter(function (r) { return !(r.demo && SOURCE === 'live'); });
+    pg.rows.forEach(function (r) { r.p = p; ROWS.push(r); });
+  });
   var page = /[?&]page=settings/.test(q) ? 'settings' : 'gauge';
-  var sel = clamp(Number((/[?&]sel=(\d+)/.exec(q) || [])[1] || 0), 0, ROWS.length - 1);
-  function rowValue(r) { return r.k === 'design' ? design : r.k === 'vmax' ? vmaxI : SET[r.k]; }
+  var sel = clamp(Number((/[?&]sel=(\d+)/.exec(q) || [])[1] || 0), 0, ROWS.length - 1), armed = false;   // armed: reset pressed once
+  function gaugeRow() { for (var i = 0; ROWS[i].gauge !== gauge; i++) { } return i; }
+  function setPage(name) {
+    page = name; armed = false;
+    if (name === 'settings') {
+      if (ROWS[sel].gauge) sel = gaugeRow();
+      still.getContext('2d').drawImage(cv, 0, 0); stillKey = stillWant();   // what was on screen is the first still
+    }
+    if (SOURCE === 'live') window.parent.postMessage('cphud:page:' + name, '*');
+  }
+  function turnPage(d) {
+    var p = ROWS[sel].p + d;
+    if (p < 0 || p >= PAGES.length) return;
+    sel = p ? ROWS.indexOf(PAGES[p].rows[0]) : gaugeRow();
+  }
   function rowChange(r) {
-    var i, v = rowValue(r);
-    if (r.k === 'reset') { setDefaults(); design = SET.design; vmaxI = SET.vmax; }
-    else if (r.opts) {
-      for (i = 0; i < r.opts.length; i++) if (r.opts[i][0] === v) break;
-      v = r.opts[(i + 1) % r.opts.length][0];
-      if (r.k === 'design') design = SET.design = v; else vmaxI = SET.vmax = v;
-    } else SET[r.k] = !SET[r.k];
+    if (r.gauge) useGauge(r.gauge);
+    else if (r.k === 'reset') {
+      armed = !armed;
+      if (armed) return;
+      setDefaults(gauge); useGauge(gauge);
+    } else if (r.opts) vmaxI = SET.vmax = (SET.vmax + 1) % r.opts.length;
+    else SET[r.k] = !SET[r.k];
     saveSettings();
+  }
+  // The still: the whole gauge drawn off screen, shown at 380 x 228. Drawn 250 ms after the last key, so
+  // turning the knob never waits for it.
+  var still = newCanvas(W, H), stillKey = null, keyAt = 0;
+  function stillGauge() { return ROWS[sel].gauge || gauge; }
+  function stillWant() { return stillGauge().id + '|' + setVer.n; }
+  function drawStill() {
+    var inUse = gauge, wasPerf = perf, screen = main;
+    stillKey = stillWant();
+    useGauge(stillGauge()); perfReset(0);            // not counted with the gauge's own frames
+    main = c = still.getContext('2d');
+    render(lastS, true);
+    main = c = screen; perf = wasPerf; useGauge(inUse);
   }
   function cutBox(x, y, w, h, k) {                  // rectangle with the top-right corner cut by k
     c.beginPath(); c.moveTo(x, y); c.lineTo(x + w - k, y); c.lineTo(x + w, y + k); c.lineTo(x + w, y + h);
     c.lineTo(x, y + h); c.closePath();
   }
   function drawSettings() {
-    var T = design === 'fd' ? FD : FC, A = speedPalette(), i, r, col, row, x, y, w = 364, h = 41, on, v, j, label;
+    var T = design === 'fd' ? FD : FC, A = speedPalette(), cur = ROWS[sel], rows = PAGES[cur.p].rows;
+    var i, r, x, y, w = 356, h = 36, on, top = Math.max(0, rows.indexOf(cur) - PAGE_ROWS + 1);
     document.body.style.backgroundColor = T.bg;
     PASS = 'base'; background(T); PASS = 'live';
-    // header
-    duo('設定', 'SETTINGS', 24, 36, 30, 13, A.main, 'left', A.glow);
-    duo('共用', 'FC / FD', W - 24, 26, 12, 10, A.dim, 'right');
+    duo('設定', 'SETTINGS', 24, 34, 28, 13, A.main, 'left', A.glow);
+    duo('使用中', gauge.name, W - 24, 26, 12, 13, A.main, 'right');
     hatch(W - 24 - 150, 40, 150, 9, A.main);
-    c.fillStyle = A.main; c.fillRect(24, 62, W - 48, 1.5);
-    for (i = 0; i < ROWS.length; i++) {
-      r = ROWS[i]; col = i < 7 ? 0 : 1; row = col ? i - 7 : i;
-      x = 24 + col * (w + 24); y = 74 + row * 47;
-      on = i === sel; v = rowValue(r);
-      cutBox(x + 0.5, y + 0.5, w - 1, h - 1, 10);
+    c.fillStyle = A.main; c.fillRect(24, 60, W - 48, 1.5);
+    for (i = 0; i < PAGES.length; i++) {             // page tabs
+      x = 24 + i * 120; on = i === cur.p;
+      rrect(x + 0.5, 70.5, 115, 27, 4);
+      c.fillStyle = on ? A.main : A.panel; c.fill();
+      c.strokeStyle = on ? A.main : A.border; c.lineWidth = 1; c.stroke();
+      duo(PAGES[i].zh, PAGES[i].en, x + 58, 85, 15, 10, on ? A.panel : A.dim, 'center');
+    }
+    for (i = top; i < rows.length && i < top + PAGE_ROWS; i++) {
+      r = rows[i]; on = r === cur; x = 24; y = 108 + (i - top) * 42;
+      cutBox(x + 0.5, y + 0.5, w - 1, h - 1, 8);
       c.fillStyle = A.panel; c.fill();
-      c.strokeStyle = on ? A.main : A.dim; c.lineWidth = on ? 2 : 1;
-      if (on) { glowOn(A.main, 10); }
+      c.strokeStyle = on ? A.main : A.border; c.lineWidth = on ? 2 : 1;
+      if (on) glowOn(A.main, 10);
       c.stroke(); noGlow();
       if (on) { c.fillStyle = A.main; c.fillRect(x + 4, y + 6, 5, h - 12); }
-      txt(pad(i + 1, 2), x + 26, y + h / 2, fnt(11, NUM), on ? A.main : A.dim, 'center');
-      txt(r.zh, x + 44, y + 15, fnt(18, CJK, '900'), on ? A.hi : A.main, 'left');
-      txt(r.en, x + 44, y + 31, fnt(9, NUM), A.dim, 'left');
-      // value
-      var px = x + w - 122, py = y + 8, pw = 110, ph = 25;
-      if (r.k === 'reset') {
-        rrect(px + 0.5, py + 0.5, pw, ph, 4); c.strokeStyle = A.red; c.lineWidth = 1.5; c.stroke();
-        duo('執行', 'RUN', px + pw / 2, py + ph / 2 + 1, 12, 9, A.red, 'center');
-      } else if (r.opts) {
-        for (j = 0; j < r.opts.length; j++) if (r.opts[j][0] === v) label = r.opts[j][1];
-        rrect(px + 0.5, py + 0.5, pw, ph, 4); c.strokeStyle = A.main; c.lineWidth = 1.5; c.stroke();
-        txt('<', px + 10, py + ph / 2 + 1, fnt(12, NUM), A.dim, 'center');
-        txt('>', px + pw - 9, py + ph / 2 + 1, fnt(12, NUM), A.dim, 'center');
-        txt(label, px + pw / 2, py + ph / 2 + 1, fnt(14, r.k === 'design' ? CJK : NUM, '900'), A.main, 'center');
-      } else if (v) {
-        rrect(px + 0.5, py + 0.5, pw, ph, 4); c.fillStyle = A.main; c.fill();
-        duo('開', 'ON', px + pw / 2, py + ph / 2 + 1, 13, 10, A.panel, 'center');
-      } else {
-        rrect(px + 0.5, py + 0.5, pw, ph, 4); c.strokeStyle = A.border; c.lineWidth = 1.5; c.stroke();
-        duo('關', 'OFF', px + pw / 2, py + ph / 2 + 1, 13, 10, A.dim, 'center');
-      }
+      txt(r.zh, x + 20, y + 13, fnt(17, r.gauge ? NUM : CJK, '900'), on ? A.hi : A.main, 'left');
+      txt(r.en, x + 20, y + 28, fnt(9, NUM), A.dim, 'left');
+      rowValue(r, x + w - 134, y + 6, 122, h - 12, A);
     }
-    // footer: the controls
-    c.fillStyle = A.dim; c.fillRect(24, 410, W - 48, 1);
-    duo('旋鈕', 'SELECT', 150, 438, 13, 10, A.main, 'center');
-    duo('按下', 'CHANGE', 400, 438, 13, 10, A.main, 'center');
-    duo('上撥', 'BACK', 650, 438, 13, 10, A.main, 'center');
+    // the still, and what the row is
+    r = stillGauge();
+    duo('預覽', r.name, 396, 85, 15, 13, A.main, 'left');
+    c.drawImage(still, 0, 0, W, H, 396, 108, 380, 228);
+    c.strokeStyle = A.main; c.lineWidth = 1; c.strokeRect(395.5, 107.5, 381, 229);
+    txt(cur.zh, 396, 356, fnt(16, cur.gauge ? NUM : CJK, '900'), A.hi, 'left');
+    txt(armed ? '再按一次確定，轉動旋鈕取消' : cur.hint, 396, 381, fnt(14, CJK, '900'), armed ? A.red : A.main, 'left');
+    c.fillStyle = A.dim; c.fillRect(24, 412, W - 48, 1);
+    duo('旋鈕', 'SELECT', 110, 438, 13, 10, A.main, 'center');
+    duo('左右', 'PAGE', 290, 438, 13, 10, A.main, 'center');
+    duo('按下', 'CHANGE', 480, 438, 13, 10, A.main, 'center');
+    duo('上撥／返回', 'BACK', 680, 438, 13, 10, A.main, 'center');
+  }
+  function rowValue(r, x, y, w, h, A) {              // what the row is set to, in its box on the right
+    var i, n, on, full = r.gauge ? r.gauge === gauge : r.k === 'reset' ? armed : SET[r.k];
+    if (r.opts) {                                    // every value, the one in use filled
+      for (i = 0, n = r.opts.length; i < n; i++) {
+        on = i === vmaxI;
+        c.fillStyle = on ? A.main : A.off; c.fillRect(x + i * w / n + 1, y, w / n - 2, h);
+        txt(String(r.opts[i]), x + (i + 0.5) * w / n, y + h / 2 + 1, fnt(13, NUM), on ? A.panel : A.dim, 'center');
+      }
+      return;
+    }
+    var col = r.k === 'reset' ? A.red : A.main;
+    rrect(x + 0.5, y + 0.5, w - 1, h - 1, 4);
+    if (full) { c.fillStyle = col; c.fill(); }
+    else { c.strokeStyle = r.k === 'reset' ? col : r.gauge ? A.main : A.border; c.lineWidth = 1.5; c.stroke(); }
+    var word = r.gauge ? (full ? ['使用中', 'IN USE'] : ['套用', 'USE']) : r.k === 'reset' ? (full ? ['確定', 'SURE?'] : ['執行', 'RUN']) :
+      full ? ['開', 'ON'] : ['關', 'OFF'];
+    duo(word[0], word[1], x + w / 2, y + h / 2 + 1, 13, 10, full ? A.panel : r.k === 'reset' || r.gauge ? col : A.dim, 'center');
   }
 
   // ---- the car's data (the parked trial's /live.json) ------------------------------------------
@@ -1218,7 +1299,6 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
   // it tells the overlay 'cphud:live' (the heartbeat that keeps the frame up), and 'cphud:exit' when
   // it stops. Keys arrive from the overlay as 'cphud:key:<keyCode>'. Never demo data on the car.
   // The trial build sets CPHUD.parkTrial; ?src=live does the same in a preview.
-  var SOURCE = (window.CPHUD && window.CPHUD.parkTrial) || /[?&]src=live/.test(q) ? 'live' : 'demo';
   var DB = { speed: 'com.jci.vbs.bcm.CarSpeedResp', rpm: 'com.jci.vbs.vdt.EngAout_N_Actl',
              lon: 'com.jci.vbs.vdt.VehLong_A_Actl', lat: 'com.jci.vbs.vdt.Lateral_Acceleration',
              istop: 'com.jci.vbs.eem.iStpReady_Rq' };
@@ -1334,7 +1414,6 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
   // something on screen would change: the readings are compared rounded as they are shown, so the
   // car's 1-2 samples a second cost 1-2 frames a second. The next tick is set after the frame is
   // done (setTimeout, not setInterval), so slow frames never pile up.
-  var dq = (/[?&]d=(fc|fd)/.exec(q) || [])[1], design = dq || SET.design;
   var frozen = /[?&]t=([\d.]+)/.exec(q), t0 = Date.now();
   var main = c, baseCv = document.createElement('canvas');
   baseCv.width = W; baseCv.height = H;
@@ -1357,7 +1436,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     perfSeq++;
     if (SOURCE === 'live' && window.Image) {
       img = new window.Image();
-      img.src = '/trial-stats-' + [perfSeq, design, 'g' + (SET.glow ? 1 : 0), page, 'f' + perf.f, 'u' + perf.u, 'ms' + perf.ms,
+      img.src = '/trial-stats-' + [perfSeq, gauge.id, 'g' + (SET.glow ? 1 : 0), page, 'f' + perf.f, 'u' + perf.u, 'ms' + perf.ms,
         'mx' + perf.mx, 'b' + perf.b, 'bms' + perf.bms, 's' + perf.s, 'sms' + perf.sms, 'k' + perf.k,
         'late' + perf.late, 'lx' + perf.lx, 'w' + w].join('-') + '.gif';
     }
@@ -1405,7 +1484,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
   }
   function render(s, force) {
     var a = Date.now(), e, i, j, r, w, k, all, drawn = 0;
-    var bk = [design, vmaxI, s.heading === null, !!warmFrame, setVer.n].join('|');   // warm: the badge hides the RPM captions
+    var bk = [gauge.id, vmaxI, s.heading === null, !!warmFrame, setVer.n].join('|');   // warm: the badge hides the RPM captions
     if (bk !== baseKey) {                           // rebuild the still layer
       baseKey = bk; rebuildBase(s); setPlate(s); stats.base++;
       e = Date.now(); perf.b++; perf.bms += e - a; a = e;
@@ -1448,7 +1527,10 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     } else { lastS = sample(t); lastT = t; }
     var warm = warmFrame;
     warmFrame = warmup(lastS.cool, now);
-    if (page === 'settings') { if (settingsDirty) settingsFrame(); }
+    if (page === 'settings') {
+      if ((stillKey !== stillWant() || baseKey === null) && now - keyAt >= 250) { drawStill(); settingsDirty = true; }
+      if (settingsDirty) settingsFrame();
+    }
     else if (lastS !== tickS || warm !== warmFrame || rolling()) render(lastS, false);   // else nothing can have changed
     tickS = lastS;
     var wait = frozen ? 1000 : rolling() ? 40 : 100;
@@ -1470,25 +1552,31 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     for (var tk = 16; tk >= 1; tk--) pushTrail(sim(Math.max(0, Number(frozen[1]) - tk * 0.15)), -tk);
   }
   // Keys as the overlay sends them (trial/overlay.js): knob clockwise 77 (M), anticlockwise 78 (N),
-  // stick left 37 / right 39 / up 38 / down 40, press 13. Back is the stock key: it closes the gauge.
+  // stick left 37 / right 39 / up 38 / down 40, press 13, Back 8 (settings only: on the gauge it is the
+  // stock key and closes the gauge).
   function handleKey(k) {
     if (k === 83 && SOURCE === 'demo' && page === 'gauge') {
       demoSport = !demoSport;
       redraw();
       return true;
     }
-    var n = ROWS.length;
+    var press = k === 13;
+    keyAt = Date.now();
     if (page === 'settings') {
-      if (k === 37 || k === 78) sel = (sel + n - 1) % n;                 // knob anticlockwise, stick left
-      else if (k === 39 || k === 77 || k === 40) sel = (sel + 1) % n;     // knob clockwise, stick right / down
-      else if (k === 13) rowChange(ROWS[sel]);                           // press
-      else if (k === 38 || k === 8 || k === 27) page = 'gauge';          // stick up (desktop: backspace, Esc)
+      if (!press) armed = false;                     // any other key takes the first press on reset back
+      if (k === 77) sel = Math.min(sel + 1, ROWS.length - 1);            // knob clockwise
+      else if (k === 78) sel = Math.max(sel - 1, 0);                      // anticlockwise
+      else if (k === 37) turnPage(-1);
+      else if (k === 39) turnPage(1);
+      else if (press) rowChange(ROWS[sel]);
+      else if (k === 38 || k === 8 || k === 27) setPage('gauge');         // stick up, Back (desktop: Esc)
+      else if (k === 40) return true;                // stick down opened the page; here it does nothing
       else return false;
     } else {
       // [2026-12-15] The knob and the stick left / right no longer switch FC / FD here (user: switch
-      // the style in settings only, row 01); they do nothing on the gauge.
+      // the gauge in settings only); they do nothing on the gauge.
       if (k === 37 || k === 39 || k === 77 || k === 78) return true;
-      else if (k === 13 || k === 40) page = 'settings';
+      else if (k === 13 || k === 40) setPage('settings');
       else return false;
     }
     redraw();

@@ -42,10 +42,10 @@ svcjcinavi shim is absent, the CarPlay shim still reads `/data_persist/splim`.
 
 ## Cluster speed limit from the C3 (`external_speed`)
 
-The instrument cluster shows the limit the C3 (mapilot) sends it on CAN
+The instrument cluster shows the limit the C3 (MdPilot) sends it on CAN
 `0x35F`: camera sign first, then OSM, then the head-unit map. With
 `external_speed = true` in `libpatch.conf` the svcjcinavi shim
-(`svcjcinavi/ext_rx.cpp`, protocol in `common/ext_speed.h` and mapilot
+(`svcjcinavi/ext_rx.cpp`, protocol in `common/ext_speed.h` and MdPilot
 `docs/tsr/hud-sync.md`) listens on UDP 46100 for the same value from the C3,
 over a USB cable (below) or the head unit's Wi-Fi network:
 
@@ -63,7 +63,7 @@ The limit is painted with the unit code the stock nav uses for km/h on the
 unit (learned from its frames, 2 until one is seen).
 
 **USB cable link (the intended path, Wi-Fi off).** The C3's spare USB-C
-port runs as a USB network card (CDC NCM gadget, mapilot `c3/usb_link.sh`,
+port runs as a USB network card (CDC NCM gadget, MdPilot `c3/usb_link.sh`,
 installed by `tools/install_usb_link.sh`), plugged into a head-unit USB port
 that the phone does not use. With `external_speed = true` the shim
 (`svcjcinavi/link_setup.cpp`, `common/usb_link.h`), once the stock network

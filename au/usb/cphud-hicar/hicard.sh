@@ -15,8 +15,8 @@
 #     accessory mode until the phone is unplugged; the aap_service shim refuses the stock AA the phone
 #     meanwhile. At most CARLIFE_TRIES short sessions per plug-in. No carlife-probe here, no files.
 # Logs are in RAM (/tmp/cphud-hicar): probe.log (capped by log_max_kb), the previous run's as
-# probe.1.log, result.txt, and hicard.log for this script. Nothing is written to flash but the
-# pairing record (state/hichain.dat, only when a phone pairs).
+# probe.1.log, result.txt, and hicard.log for this script. On flash: the pairing record
+# (state/hichain.dat, only when a phone pairs) and the last sessions' logs (last/, see KEEP below).
 # Test hooks: HICARD_DIR (this folder), HICARD_SYSFS (USB devices), HICARD_TMP (log folder),
 # HICARD_UPTIME, HICARD_MIN_UPTIME, HICARD_STICKS (glob of stick mounts), HICARD_LOOPS (stop after
 # that many loop turns), HICARD_PAUSE (the pause after a session), HICARD_CLAIM, HICARD_PARKED,
@@ -32,8 +32,13 @@ PAUSE=${HICARD_PAUSE:-20}
 # 14.3: the logs in RAM are lost when the car is switched off (runs 007-011: the stick check came
 # before the phone was used). Every KEEP_EVERY s while hicar-probe runs, and when it ends, the logs
 # that changed are copied to $KEEP on the unit's flash (at most ~1 MB each, the probe log capped by
-# log_max_kb); the session before is kept as *.prev. The stick's check copies $KEEP too.
+# log_max_kb). The sessions before are kept as *.prev (the one before), *.prev2, *.prev3 ...: KEEP_N
+# sessions in all, KEEP_KB together. session.txt says what each one was. Short sessions that never
+# showed a picture go first: in run 070 (2026-12-21) two 1 s CarLife failures had taken both of the
+# places there were then. The stick's check copies $KEEP too.
 KEEP=${HICARD_KEEP:-$DIR/last}
+KEEP_N=${HICARD_KEEP_N:-5}
+KEEP_KB=${HICARD_KEEP_KB:-8192}
 KEEP_EVERY=${HICARD_KEEP_EVERY:-60}
 loops=${HICARD_LOOPS:-0}
 CLAIM=${HICARD_CLAIM:-/tmp/cphud-carlife-claim}
@@ -186,10 +191,16 @@ perf_sample() {
         exit
     }' "$@" >> "$perf_csv" || { [ "$elapsed" -gt 5 ] || note "performance sample unavailable"; }
 }
+session_note() {   # session_note <HiCar|CarLife> <seconds> [<result>]: session.txt; no result = still running
+    s=ok
+    [ -n "${3:-}" ] || s=running
+    case "${3:-}" in *VIDEO_OK*) ;; ?*) [ "$2" -ge 180 ] || s=short ;; esac
+    echo "$s $1 $2 s, $(date 2>/dev/null), uptime $(cut -d' ' -f1 "$UPTIME" 2>/dev/null) s${3:+: $3}" > "$TMPD/session.txt"
+}
 keep_logs() {   # changed RAM logs -> $KEEP (whole-file swap), then sync
     mkdir -p "$KEEP" 2>/dev/null || return 0
     k=0
-    for f in probe.log result.txt hicard.log view.log audio-play.log audio-play.log.nav audio-play.log.voice mic.log carlife.log perf.csv perf-prior.csv; do
+    for f in session.txt probe.log result.txt hicard.log view.log audio-play.log audio-play.log.nav audio-play.log.voice mic.log carlife.log perf.csv perf-prior.csv; do
         [ -f "$TMPD/$f" ] || continue
         cmp -s "$TMPD/$f" "$KEEP/$f" 2>/dev/null && continue
         cp "$TMPD/$f" "$KEEP/$f.new" 2>/dev/null && mv -f "$KEEP/$f.new" "$KEEP/$f" && k=$((k + 1))
@@ -197,12 +208,39 @@ keep_logs() {   # changed RAM logs -> $KEEP (whole-file swap), then sync
     [ "$k" -gt 0 ] && sync
     return 0
 }
-keep_start() {   # a new session: the last one's kept logs become *.prev
-    [ -d "$KEEP" ] || return 0
-    for f in "$KEEP"/*; do
-        case "$f" in *.prev|*.new) continue ;; esac
-        [ -f "$f" ] && mv -f "$f" "$f.prev"
+keep_sfx() { case "$1" in 0) ;; 1) echo .prev ;; *) echo ".prev$1" ;; esac; }   # 0 = the newest kept session
+keep_list() {   # keep_list <n>: the files of the session n back
+    for f in "$KEEP"/*"$(keep_sfx "$1")"; do
+        [ -f "$f" ] || continue
+        [ "$1" -gt 0 ] || case "$f" in *.prev|*.prev[0-9]|*.new) continue ;; esac
+        echo "$f"
     done
+}
+keep_move() {   # keep_move <n> <m>: session n becomes session m
+    a=$(keep_sfx "$1"); b=$(keep_sfx "$2")
+    keep_list "$1" | while read -r f; do mv -f "$f" "${f%"$a"}$b"; done
+}
+keep_top() {   # how many sessions back the oldest kept one is
+    t=9
+    while [ "$t" -gt 0 ] && [ -z "$(keep_list "$t")" ]; do t=$((t - 1)); done
+    echo "$t"
+}
+keep_drop() {   # one session less: the oldest short one, else the oldest
+    top=$(keep_top); v=$top; g=$top
+    while [ "$g" -gt 0 ]; do
+        case "$(cat "$KEEP/session.txt$(keep_sfx "$g")" 2>/dev/null)" in short*) v=$g; break ;; esac
+        g=$((g - 1))
+    done
+    keep_list "$v" | while read -r f; do rm -f "$f"; done
+    while [ "$v" -lt "$top" ]; do keep_move $((v + 1)) "$v"; v=$((v + 1)); done
+}
+keep_start() {   # a new session: every kept one moves one back
+    rm -f "$TMPD/session.txt"
+    [ -d "$KEEP" ] && [ -n "$(keep_list 0)" ] || return 0
+    while [ "$(keep_top)" -ge $((${KEEP_N:-5} - 1)) ] && [ "$(keep_top)" -gt 0 ]; do keep_drop; done
+    g=$(keep_top)
+    while [ "$g" -ge 0 ]; do keep_move "$g" $((g + 1)); g=$((g - 1)); done
+    while [ "$(keep_top)" -gt 1 ] && [ "$(ls -l "$KEEP" | awk '{ s += $5 } END { print int(s / 1024) }')" -gt "${KEEP_KB:-8192}" ]; do keep_drop; done
     return 0
 }
 probe_stick() {   # a HiCar probe stick is in: it runs its own tests
@@ -239,12 +277,13 @@ carlife_session() {   # 14.14: one carlife-probe run for the phone at port $1
             i=0
             # the log is in RAM: start over at 1 MB (the probe appends, so truncating is safe)
             [ "$(wc -c < "$TMPD/carlife.log" 2>/dev/null || echo 0)" -gt 1048576 ] && cp -f "$TMPD/carlife.log" "$TMPD/carlife.1.log" && : > "$TMPD/carlife.log"
-            keep_logs
+            session_note CarLife "$elapsed"; keep_logs
         }
     done
     wait "$pid"; rc=$?
-    note "carlife-probe ended ($rc) after ${elapsed} s: $(grep '^RESULT ' "$TMPD/carlife.log" 2>/dev/null | tail -1 | cut -c1-160)"
-    keep_logs
+    r=$(grep '^RESULT ' "$TMPD/carlife.log" 2>/dev/null | tail -1 | cut -c1-160)
+    note "carlife-probe ended ($rc) after ${elapsed} s: $r"
+    session_note CarLife "$elapsed" "${r:-exit $rc}"; keep_logs
     [ "$elapsed" -ge 60 ] && cl_tries=0   # a real session, not a failed start
     return 0
 }
@@ -319,10 +358,12 @@ while :; do
         elapsed=$((elapsed + 1))
         case "$elapsed" in 15|45|90) media_levels "${elapsed}s" ;; esac
         [ $((elapsed % 5)) -ne 0 ] || perf_sample
-        [ "$i" -ge "$KEEP_EVERY" ] && { i=0; keep_logs; }
+        [ "$i" -ge "$KEEP_EVERY" ] && { i=0; session_note HiCar "$elapsed"; keep_logs; }
     done
     wait "$pid"; rc=$?
-    note "hicar-probe ended ($rc): $(head -1 "$TMPD/result.txt" 2>/dev/null | cut -c1-160)"
+    r=$(head -1 "$TMPD/result.txt" 2>/dev/null | cut -c1-160)
+    note "hicar-probe ended ($rc): $r"
+    session_note HiCar "$elapsed" "${r:-exit $rc}"
     if [ -n "$FB_MODEL" ] && [ -z "$fb" ] && [ "$(head -1 "$TMPD/result.txt" 2>/dev/null | cut -d' ' -f1)" != VIDEO_OK ]; then
         fb=1; note "model $MODEL did not reach the projection: model $FB_MODEL until the phone is unplugged"
     fi

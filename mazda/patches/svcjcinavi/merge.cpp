@@ -86,7 +86,7 @@
 //
 // === External limit (external_speed, ext_rx.cpp) =================
 //
-// With external_speed = true the C3 (mapilot) sends the limit it shows on
+// With external_speed = true the C3 (MdPilot) sends the limit it shows on
 // the instrument cluster over UDP. While that value is fresh and > 0 it
 // replaces the stock limit on every forwarded frame and in the file the
 // CarPlay shim paints from; a change is pushed at once by repeating the

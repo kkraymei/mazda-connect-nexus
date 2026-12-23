@@ -49,6 +49,50 @@ if [ "$ACTION" = probe ] || [ "$ACTION" = auto-install ] || [ "$ACTION" = auto-u
     fi
 fi
 
+# Why the stick could not be used, kept in the car: with no writable stick there is nowhere else to
+# put it (2026-12-22: an ERROR note, nothing on the stick, the cause never found). The newest
+# FAIL_KEEP notes, about 30 KB each; every later check copies them to its log folder, an uninstall
+# removes them. They stay in the car after a copy: a stick that failed once is no safe place.
+FAIL_DIR=$R/data_persist/cphud-fail
+FAIL_KEEP=5
+fail_note() {  # fail_note <what failed> <error text>; 0 = saved
+    mkdir -p "$FAIL_DIR" 2>/dev/null || return 1
+    k=$FAIL_KEEP
+    while [ "$k" -gt 1 ]; do
+        [ -f "$FAIL_DIR/fail-$((k - 1)).txt" ] && mv -f "$FAIL_DIR/fail-$((k - 1)).txt" "$FAIL_DIR/fail-$k.txt"
+        k=$((k - 1))
+    done
+    f=$FAIL_DIR/fail-1.txt
+    {
+        echo "failed: $1"
+        echo "error: ${2:-none given}"
+        echo "action $ACTION, stick $(cat "$HERE/VERSION" 2>/dev/null), folder $HERE"
+        echo "uptime $(cut -d' ' -f1 "$R/proc/uptime" 2>/dev/null) s (stick seen at ${START_UP:-?} s), $(date 2>/dev/null)"
+        echo "mount point: ${STICK_MNT:-unknown}; remount read-write: ${MNT_RC:-not tried} ${MNT_ERR:-}"
+        echo "== mounts"; grep -E '/mnt/|/media/|/dev/sd|data_persist' /proc/mounts 2>/dev/null
+        echo "== kernel, disk and USB lines"
+        ${CPHUD_DMESG:-dmesg} 2>/dev/null | grep -iE 'fat|sd[a-z]|usb|scsi|i/o error|read-only' | tail -n 80 | cut -c1-200
+        echo "== kernel, last lines"; ${CPHUD_DMESG:-dmesg} 2>/dev/null | tail -n 80 | cut -c1-200
+    } > "$f" 2>/dev/null
+    [ -s "$f" ] || return 1
+    # A failing stick can hang whoever reads it: this part must not hold up the note on the screen.
+    {
+        sync
+        { echo "== space"; df -k "$HERE" 2>&1
+          echo "== stick"; ls -la "$HERE/.." "$HERE" 2>&1 | head -n 80; } >> "$f"
+        sync
+    } < /dev/null > /dev/null 2>&1 &
+    [ -z "$R" ] || wait "$!"       # offline test: no race with the checks
+    return 0
+}
+fail_copy() {  # fail_copy <dest>: the notes of earlier failures, onto the stick
+    k=0
+    for f in "$FAIL_DIR"/*.txt; do
+        [ -f "$f" ] && mkdir -p "$1" && cp "$f" "$1/${f##*/}" 2>/dev/null && k=$((k + 1))
+    done
+    [ "$k" -eq 0 ] || echo "$k note(s) of earlier failures kept in the car: $(basename "$1")/"
+}
+
 # The media player mounts the stick read-only. Remount the stick's own mount
 # point (the longest /proc/mounts entry that contains this folder) read-write
 # so the logs can be written. This touches only the stick, never the unit's
@@ -56,7 +100,7 @@ fi
 STICK_MNT=$(awk -v d="$HERE/" 'index(d, $2 "/") == 1 && length($2) > length(m) { m = $2 } END { print m }' /proc/mounts 2>/dev/null)
 if [ -z "$R" ]; then           # never remount anything in the offline test
     case "$STICK_MNT" in
-        /mnt/*|/tmp/mnt/*|/media/*) mount -o remount,rw "$STICK_MNT" 2>/dev/null ;;
+        /mnt/*|/tmp/mnt/*|/media/*) MNT_ERR=$(mount -o remount,rw "$STICK_MNT" 2>&1); MNT_RC="exit $?" ;;
     esac
 fi
 # Still mounted? Writing is no proof: with the stick gone its mount point can be left as a plain
@@ -66,8 +110,10 @@ stick_there() {
 }
 # External touch, not ': >': a failed redirection on a special builtin makes
 # a POSIX shell exit on the spot, which would skip the error dialog.
-if ! touch "$HERE/.write-test" 2>/dev/null; then
-    say 20 "ERROR: cannot write to USB stick.\nMount: ${STICK_MNT:-unknown}"
+if ! err=$(touch "$HERE/.write-test" 2>&1); then
+    text="ERROR: cannot write to USB stick.\nMount: ${STICK_MNT:-unknown}"
+    fail_note "cannot write to the stick" "$err" && text="$text\nThe reason is saved in the car."
+    say 20 "$text"
     exit 3
 fi
 rm -f "$HERE/.write-test"
@@ -155,7 +201,7 @@ hicar_copy_logs() {  # hicar_copy_logs <dest>
     for f in "$R/tmp/cphud-usbmgr.log" "$R/tmp/cphud-carlife-gate.log"; do
         [ -f "$f" ] && cp "$f" "$1/${f##*/}" 2>/dev/null && n=$((n + 1))
     done
-    # 14.3: the daemon also keeps the last two sessions' logs on flash (they outlive a switch-off)
+    # 14.3: the daemon also keeps the last sessions' logs on flash (they outlive a switch-off)
     if [ -d "$R/data_persist/cphud-hicar/last" ]; then
         mkdir -p "$1/last"
         for f in "$R/data_persist/cphud-hicar/last"/*; do
@@ -281,6 +327,11 @@ mkdir -p "$LOG"
     echo "stick seen at uptime ${START_UP:-unknown} s, waited $WAITED s"
     echo "started at uptime $(cut -d' ' -f1 "$R/proc/uptime" 2>/dev/null) s, $(date 2>/dev/null)"
 } > "$LOG/start.txt" 2>/dev/null
+# The write test only makes an empty file: a full or damaged stick can pass it and still take no data.
+if [ ! -s "$LOG/start.txt" ] && stick_here; then
+    fail_note "no log could be written to the stick" "$( { echo "(second try)" >> "$LOG/start.txt"; } 2>&1 )"
+fi
+fail_copy "$LOG/earlier-failures" >> "$LOG/start.txt" 2>/dev/null
 sync
 
 case "$ACTION" in
@@ -437,6 +488,9 @@ case "$ACTION" in
             [ "$rc" -ne 0 ] && echo "ERROR: iAP2 capture hook $ACTION failed (exit $rc), see iap2.log" >> "$LOG/run.log"
             rm -rf "$IS"
         fi
+        if [ "$ACTION" = uninstall ] && [ "$rc" -eq 0 ] && [ -d "$FAIL_DIR" ]; then
+            rm -f "$FAIL_DIR"/*.txt; rmdir "$FAIL_DIR" 2>/dev/null     # copied to the stick above
+        fi
         # A failed automatic attempt is not retried on the next start-up.
         if [ -n "$AUTO" ] && [ "$rc" -ne 0 ]; then
             echo "automatic $ACTION failed (exit $rc), log: logs/$(basename "$LOG")" > "$AUTO_FAILED" 2>/dev/null
@@ -446,7 +500,11 @@ case "$ACTION" in
         echo "unknown action $ACTION" > "$LOG/run.log"; rc=2 ;;
 esac
 
-if ! { write_result && stick_there; } && [ "$ACTION" = probe ]; then
+write_result; wrote=$?
+# Not a pulled stick: it is still there and stopped taking data on the way.
+[ "$wrote" -eq 0 ] || ! stick_here || ! stick_there ||
+    fail_note "the result could not be written to the stick (action exit $rc)" "$( { echo >> "$LOG/RESULT.txt.tmp"; } 2>&1 )"
+if ! { [ "$wrote" -eq 0 ] && stick_there; } && [ "$ACTION" = probe ]; then
     # Normal end of a recording: the stick was pulled, so nothing more can be
     # written. Everything up to the last "Saved part" note is on the stick.
     n_saved=0; t_saved=0

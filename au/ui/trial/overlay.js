@@ -20,11 +20,11 @@
   common.cphudTrial = true;
   var stock = common.handleControllerEvent;
   var stockAlert = common.handleAlert;
-  var frame = null, attempted = false, deadline = 0, heartbeat = 0;
+  var frame = null, attempted = false, deadline = 0, heartbeat = 0, inSettings = false;
   var keys = { cw: 77, ccw: 78, left: 37, right: 39, up: 38, down: 40, select: 13 };
   function close() {
     if (frame && frame.parentNode) frame.parentNode.removeChild(frame);
-    frame = null;
+    frame = null; inSettings = false;
   }
   window.addEventListener('message', function (event) {
     if (!frame || event.origin !== origin || event.source !== frame.contentWindow) return;
@@ -32,11 +32,20 @@
       if (!heartbeat) trace('live');
       heartbeat = new Date().getTime();
       frame.style.visibility = 'visible';
-    } else if (event.data === 'cphud:exit') close();
+    } else if (event.data === 'cphud:page:settings') inSettings = true;
+    else if (event.data === 'cphud:page:gauge') inSettings = false;
+    else if (event.data === 'cphud:exit') close();
   }, false);
   common.handleControllerEvent = function (name) {
     if (!frame) return stock.apply(this, arguments);
     if (name === 'goBack') {
+      // [2026-12-23] With its settings open, Back returns to the gauge. Once only: should the page not
+      // answer, the next Back closes it as before.
+      if (inSettings && frame.style.visibility === 'visible') {
+        inSettings = false;
+        frame.contentWindow.postMessage('cphud:key:8', origin);
+        return;
+      }
       close();
       return stock.apply(this, arguments);
     }

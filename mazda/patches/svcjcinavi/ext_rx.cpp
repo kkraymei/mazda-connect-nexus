@@ -2,7 +2,7 @@
 //
 // External speed limit receiver for the svcjcinavi merge shim.
 //
-// The C3 (mapilot) sends the limit it shows on the instrument cluster to
+// The C3 (MdPilot) sends the limit it shows on the instrument cluster to
 // UDP :46100 (common/ext_speed.h). While a fresh packet carries a limit,
 // every HUD frame the merge shim forwards gets that limit instead of the
 // stock navigation's, the CarPlay shim gets it through /tmp/hud_oem_speed,

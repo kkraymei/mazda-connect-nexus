@@ -3,16 +3,16 @@
 // Wired link to the C3 for the external speed limit (common/ext_speed.h).
 //
 // The C3's spare USB-C port runs as a USB network card (CDC NCM gadget,
-// mapilot c3/usb_link.sh) and is plugged into a head-unit USB port. The head
+// MdPilot c3/usb_link.sh) and is plugged into a head-unit USB port. The head
 // unit's cdc_ncm driver (not loaded by the stock firmware) makes it a usbN
 // interface; the shim gives that interface kCmuAddr and the C3 sends its
 // packets from kC3Addr. No Wi-Fi is needed.
 //
 //   head unit  192.168.55.1/24   (this side, set by the shim)
-//   C3         192.168.55.2/24   (set by mapilot)
+//   C3         192.168.55.2/24   (set by MdPilot)
 //
 // The interface is recognised by the gadget's USB descriptor (vendor,
-// product id and product string, all set by mapilot), never by name: the
+// product id and product string, all set by MdPilot), never by name: the
 // stock CarPlay gadget is usb0 and a MirrorLink phone would also be usbN.
 //
 // Header-only and logging-free so test/usb_link_test.cpp runs this code.
@@ -35,7 +35,7 @@ constexpr uint32_t kCmuAddr  = kNet | 1u;
 constexpr uint32_t kC3Addr   = kNet | 2u;
 constexpr const char *kNetCidr = "192.168.55.0/24";
 
-// USB descriptor of the C3 gadget (mapilot c3/usb_link.sh sets the same).
+// USB descriptor of the C3 gadget (MdPilot c3/usb_link.sh sets the same).
 constexpr const char *kVendor  = "1d6b";       // Linux Foundation
 constexpr const char *kProduct = "0104";       // multifunction composite gadget
 constexpr const char *kName    = "C3 HUD link";
