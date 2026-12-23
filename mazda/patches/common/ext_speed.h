@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// External speed limit for the HUD: the value the C3 (mapilot, the fused
+// External speed limit for the HUD: the value the C3 (MdPilot, the fused
 // camera / OSM / head-unit-map limit) sends to the instrument cluster, sent
 // to the head unit over UDP so the HUD shows the same number as the cluster.
 //
 // The cluster reads the C3's CAN 0x35F; the head unit cannot see that frame,
-// so the C3 also sends the value here. Protocol (mapilot docs/tsr/hud-sync.md):
+// so the C3 also sends the value here. Protocol (MdPilot docs/tsr/hud-sync.md):
 //
 //   C3 -> CMU  UDP :46100, one ASCII line, <= 128 bytes, every 0.2 s
 //              "MAPILOT1 seq=<u32> code=<limit km/h> cam=<0|1> src=<word>\n"

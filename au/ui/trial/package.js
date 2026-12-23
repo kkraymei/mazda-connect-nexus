@@ -7,7 +7,7 @@ const au = path.resolve(__dirname, '../..');
 const out = path.resolve(process.argv[2] || path.join(au, '../dist/cphud-gauge-trial'));
 const files = new Map();
 function source(relative) { return fs.readFileSync(path.join(au, relative), 'utf8').replace(/\r\n/g, '\n'); }
-// [2026-12-14] The trial shows the ring gauge (au/ui/design/analog.html, FC / FD) instead of the old
+// [2026-12-14] The trial shows the ring gauge (au/ui/design/analog.html, RXFC / RXFD) instead of the old
 // three-page gauge (au/ui/page, on hold). The page goes in as it is, with one script line in front of
 // its own that switches it to the car's /live.json (CPHUD.parkTrial).
 function ringGauge() {

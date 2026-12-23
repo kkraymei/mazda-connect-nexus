@@ -22,6 +22,15 @@ wd_off()     { WD_OLD=$(cat "$WD" 2>/dev/null); echo 1 > "$WD" 2>/dev/null; }
 wd_restore() { [ -n "$WD_OLD" ] && echo "$WD_OLD" > "$WD" 2>/dev/null; WD_OLD=""; }
 
 if [ ! -f "$RUN" ]; then
+    # Kept in the car like run.sh's fail_note (which is what is missing here); the next check copies it.
+    F=${CPHUD_FAIL_DIR:-/data_persist/cphud-fail}
+    mkdir -p "$F" 2>/dev/null && {
+        echo "failed: no cphud-au/run.sh in $D"
+        echo "uptime $(cut -d' ' -f1 /proc/uptime 2>/dev/null) s, $(date 2>/dev/null)"
+        echo "== mounts"; grep -E '/mnt/|/media/|/dev/sd' /proc/mounts 2>/dev/null
+        echo "== kernel, last lines"; ${CPHUD_DMESG:-dmesg} 2>/dev/null | tail -n 120 | cut -c1-200
+    } > "$F/no-folder.txt" 2>/dev/null
+    { sync; ls -la "$D" "$D/cphud-au" 2>&1 | head -n 80 >> "$F/no-folder.txt"; sync; } < /dev/null > /dev/null 2>&1 &
     dlg_run --info --title="$TITLE" --text="ERROR: cphud-au folder missing on the USB stick." --no-cancel &
     sleep 15; killall -q jci-dialog; exit 1
 fi

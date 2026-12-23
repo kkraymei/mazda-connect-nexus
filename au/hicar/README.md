@@ -470,7 +470,10 @@ RSS rather than interpreting low free memory alone as a leak.
 
 RAM files `perf.csv` and `perf-prior.csv` hold the current and preceding
 30-minute sections. The usual snapshots copy them to flash every 60 loop
-seconds and on normal exit. The previous session uses the .prev suffix.
+seconds and on normal exit. The last five sessions are kept (8 MB at most):
+`.prev` is the one before, then `.prev2` to `.prev4`. `session.txt` gives each
+session's kind, length and result. Short sessions that never showed a picture
+are dropped before the others.
 A same-version USB check exports these under `cphud-au/logs/NNN_*/hicar/`
 and `hicar/last/`. Leave the session running at least a minute for a snapshot.
 After a normal disconnect, insert the stick to collect the final counters.

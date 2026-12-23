@@ -47,6 +47,24 @@ test('opens once OEM input becomes available after the context changes', () => {
   assert.equal(state.frames.length, 1);
 });
 
+test('Back leaves the settings page first, then the gauge; a page that does not answer still closes', () => {
+  const { state, common, send, enter } = fixture();
+  enter(); send('cphud:live');
+  send('cphud:page:settings', 'http://example.invalid');
+  send('cphud:page:settings');
+  common.handleControllerEvent('goBack');
+  assert.deepEqual(state.events, ['cphud:key:8']);
+  assert.equal(state.frames.length, 1);
+  common.handleControllerEvent('goBack');           // no 'cphud:page:gauge' came: closed all the same
+  assert.deepEqual(state.events, ['cphud:key:8', 'goBack']);
+  assert.equal(state.frames.length, 0);
+  const b = fixture();
+  b.enter(); b.send('cphud:live'); b.send('cphud:page:settings'); b.send('cphud:page:gauge');
+  b.common.handleControllerEvent('goBack');
+  assert.deepEqual(b.state.events, ['goBack']);
+  assert.equal(b.state.frames.length, 0);
+});
+
 test('live heartbeat enables rotary control; Back passes through and does not reopen', () => {
   const { state, common, send, enter } = fixture();
   enter();

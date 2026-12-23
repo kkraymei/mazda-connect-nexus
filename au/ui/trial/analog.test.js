@@ -18,6 +18,7 @@ const PLAIN = ['save', 'restore', 'translate', 'scale', 'beginPath', 'closePath'
 function gauge(opts = {}) {
   const state = { now: (opts.epoch || 1000) * 1000, timers: [], ops: [], messages: [], images: [], serve: () => null };
   let id = 0;
+  const store = state.store = opts.store || {};
   const setTimeout = (run, ms) => { state.timers.push({ at: state.now + ms, id: ++id, run }); return id; };
   const clearTimeout = (n) => { state.timers = state.timers.filter((t) => t.id !== n); };
   function canvas(main) {
@@ -43,7 +44,7 @@ function gauge(opts = {}) {
   function Image() { state.images.push(this); }
   const window = {
     opera: {}, CPHUD: Object.assign({ parkTrial: true }, opts.cphud), gaugeCovers: opts.covers, Image, setTimeout, clearTimeout,
-    location: { search: opts.search || '' }, localStorage: { getItem: () => null, setItem() {} },
+    location: { search: opts.search || '' }, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
     parent: { postMessage: (m) => state.messages.push(m) },
     addEventListener: (_, handler) => { state.message = handler; },
   };
@@ -173,7 +174,7 @@ test('pace strip: stop, slow, normal and racing, with a margin at each limit; of
     v = [speed, rpm]; g.run(3);
     assert.equal(lit(g), want, speed + ' km/h, ' + rpm + ' rpm');
   }
-  g.key(13); for (let i = 0; i < 5; i++) g.key(77);    // settings, row 06
+  g.key(13); g.key(39); for (let i = 0; i < 4; i++) g.key(77);    // settings, second page, fifth row
   g.key(13); g.key(38); g.ops.length = 0;
   v = [0, 700]; g.run(3);
   assert.equal(lit(g), null, 'switched off');
@@ -194,6 +195,21 @@ test('torque dial: in place of coolant in both designs, to 10 Nm; 0 idling at a 
   }
 });
 
+test('monitor panel: intake and coolant, battery too in FD; a dash without a reading', () => {
+  const S = 'smdb.vdm_vdt_current_data.';
+  for (const [design, full, none] of [['fc', ['31°C', '95°C'], 2], ['fd', ['79%', '31°C', '95°C'], 3]]) {
+    // Its values are the only text drawn right-aligned to x 126.
+    const at = (g) => { g.ops.length = 0; g.run(2); return g.ops.filter((o) => o[0] === 'fillText' && o[2] === 126).map((o) => o[1]); };
+    const g = gauge({ search: '?d=' + design });
+    let v = {};
+    g.serve = (now) => snapshot(now, v);
+    g.run(3); v = { [S + 'DR_IntakeAirTemp']: 71, [S + 'EngClnt_Te_Actl']: 135, [S + 'Battery_StateOfCharge']: 158 };
+    assert.deepEqual(at(g).slice(-full.length), full, design);
+    v = {};
+    assert.deepEqual(at(g).slice(-none), Array(none).fill('—'), design);
+  }
+});
+
 test('estimated power: only with ?hp=1; from fuel flow and rpm, to 5 hp', () => {
   const at = (g) => { const n = g.ops.filter((o) => o[0] === 'fillText' && o[2] === 420 && Math.abs(o[3] - 314) < 2); return n.length ? n[n.length - 1][1] : null; };
   const g = gauge({ search: '?hp=1' });
@@ -208,11 +224,77 @@ test('estimated power: only with ?hp=1; from fuel flow and rpm, to 5 hp', () => 
   assert.equal(at(plain), null);
 });
 
+// What the settings page shows: the row in focus is the large name under the still (x 396, y 356).
+function focus(g) { const n = g.ops.filter((o) => o[0] === 'fillText' && o[2] === 396 && o[3] === 356); return n.length ? n[n.length - 1][1] : null; }
+function kept(g) { return JSON.parse(g.store['cphud-gauges']); }
+const [PRESS, CW, CCW, LEFT, UP, RIGHT, DOWN] = [13, 77, 78, 37, 38, 39, 40];
+function opened(opts) { const g = gauge(opts); g.serve = (now) => snapshot(now); g.run(3); g.key(PRESS); return g; }
+
+test('settings: the knob goes through every row of all pages and stops at both ends; the stick turns pages', () => {
+  const g = opened(), seen = [focus(g)];
+  g.key(CCW); assert.equal(focus(g), 'RXFC', 'stops at the top');
+  for (let i = 0; i < 20; i++) { g.key(CW); if (focus(g) !== seen[seen.length - 1]) seen.push(focus(g)); }
+  // No heading row on the car: it sends no heading.
+  assert.deepEqual(seen, ['RXFC', 'RXFD', '狀態顯示', '速度條', '速度上限', '數位車速', '行駛狀態', '檔位面板',
+    'G 值軌跡', '峰值標記', '換檔動畫', '發光效果', '恢復預設']);
+  g.key(RIGHT); assert.equal(focus(g), '恢復預設', 'no page after the last');
+  g.key(LEFT); assert.equal(focus(g), '狀態顯示');
+  g.key(DOWN); assert.equal(focus(g), '狀態顯示');
+  g.key(LEFT); assert.equal(focus(g), 'RXFC');
+  g.key(LEFT); assert.equal(focus(g), 'RXFC');
+  assert.equal(g.store['cphud-gauges'], undefined, 'looking changes nothing');
+});
+
+test('settings: a gauge is used only when pressed; each keeps its own settings; reset asks first', () => {
+  const g = opened();
+  g.key(CW); g.run(1); g.key(UP); g.key(PRESS);       // looked at RXFD, left, came back
+  assert.equal(focus(g), 'RXFC', 'back on the gauge in use');
+  g.key(RIGHT); g.key(PRESS);                         // RXFC: status off
+  g.key(CW); g.key(CW); g.key(PRESS);                 // speed top 260 -> 330
+  g.key(LEFT); g.key(CW); g.key(PRESS);               // use RXFD
+  assert.equal(kept(g).gauge, 'rxfd');
+  assert.deepEqual([kept(g).sets.rxfc.status, kept(g).sets.rxfc.vmax], [false, 2]);
+  assert.deepEqual([kept(g).sets.rxfd.status, kept(g).sets.rxfd.vmax], [true, 1]);
+  g.key(RIGHT); g.key(PRESS);                         // RXFD: status off too
+  for (let i = 0; i < 20; i++) g.key(CW);
+  g.key(PRESS); assert.equal(kept(g).sets.rxfd.status, false, 'asked, not done');
+  g.key(CCW); g.key(CW); g.key(PRESS); assert.equal(kept(g).sets.rxfd.status, false, 'moving away takes it back');
+  g.key(PRESS); assert.equal(kept(g).sets.rxfd.status, true);
+  assert.equal(kept(g).sets.rxfc.status, false, 'the other gauge is left alone');
+  assert.equal(kept(g).gauge, 'rxfd');
+});
+
+test('settings: kept over a restart; the old shared settings are taken over; a damaged store gives defaults', () => {
+  const old = JSON.stringify({ design: 'fd', vmax: 0, pace: false, glow: 'x' });
+  const g = opened({ store: { 'cphud-analog-settings': old } });
+  assert.equal(focus(g), 'RXFD');
+  g.key(PRESS);
+  for (const id of ['rxfc', 'rxfd']) assert.deepEqual([kept(g).sets[id].vmax, kept(g).sets[id].pace, kept(g).sets[id].glow], [0, false, true]);
+  assert.equal(g.store['cphud-analog-settings'], old, 'left for an older package');
+  assert.equal(focus(opened({ store: g.store })), 'RXFD');
+  for (const bad of ['{', '7', 'null', '{"gauge":"gone","sets":{"rxfc":{"vmax":9}}}']) assert.equal(focus(opened({ store: { 'cphud-gauges': bad } })), 'RXFC');
+});
+
+test('settings: tells the overlay when it opens and closes; Back returns to the gauge', () => {
+  const g = opened();
+  assert.ok(g.messages.includes('cphud:page:settings'));
+  g.key(8);
+  assert.equal(g.messages[g.messages.length - 1], 'cphud:page:gauge');
+  assert.equal(last(g, 2).length, 2);
+});
+
+test('covers: the settings page decodes each design once, however often it goes back and forth', () => {
+  const g = opened({ covers: { fc: 'data:fc', fd: 'data:fd' } });
+  g.images.filter((i) => /^data:/.test(i.src)).forEach((i) => i.onload());
+  for (let i = 0; i < 6; i++) { g.key(i % 2 ? CCW : CW); g.run(1); g.images.filter((x) => /^data:/.test(x.src) && !x.done).forEach((x) => { x.done = true; x.onload(); }); }
+  assert.equal(g.images.filter((i) => /^data:/.test(i.src)).length, 2);
+});
+
 test('settings open and close over live data, in both designs and in miles', () => {
   const g = gauge({ cphud: { units: 'mph' } });
   g.serve = (now) => snapshot(now, { 'com.jci.vbs.bcm.CarSpeedResp': 20000 });
   g.run(3);
-  g.key(13); g.run(1); g.key(13); g.run(1);             // open, FC -> FD on the first row
+  g.key(13); g.run(1); g.key(77); g.run(1); g.key(13); g.run(1);  // open, next gauge, use it
   g.key(38);
   assert.equal(last(g, 2).length, 2);
 });

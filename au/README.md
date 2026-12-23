@@ -46,6 +46,8 @@
 
 首次安装会把改动的文件备份到 `/data_persist/cphud-au/backup/`，卸载后备份仍保留，留作手动救援用。
 
+如果 U 盘写不进去（屏幕提示 `ERROR: cannot write to USB stick`），原因会存到车机的 `/data_persist/cphud-fail/`：挂载状态、报错和内核日志，最多 5 份，不含位置和手机数据。之后每次插盘检查都会把它们复制到这次记录的 `earlier-failures/`；卸载时删除。
+
 ## 步骤
 
 1. **编译成品包**（WSL / Linux，需要 m3-toolchain）：
