@@ -51,8 +51,11 @@ fi
 
 # Why the stick could not be used, kept in the car: with no writable stick there is nowhere else to
 # put it (2026-12-22: an ERROR note, nothing on the stick, the cause never found). The newest
-# FAIL_KEEP notes, about 30 KB each; every later check copies them to its log folder, an uninstall
+# FAIL_KEEP notes, about 30 KB each; the next check copies them to its log folder, an uninstall
 # removes them. They stay in the car after a copy: a stick that failed once is no safe place.
+# [2026-12-24] Copied once, not at every check: once a note reads back the same from the stick it moves
+# to sent/ (the newest FAIL_KEEP kept, named after the log folder that took it). An uninstall copies
+# sent/ too. Before, every check brought the same note back (12-23 17:40 note, in 081-087).
 FAIL_DIR=$R/data_persist/cphud-fail
 FAIL_KEEP=5
 fail_note() {  # fail_note <what failed> <error text>; 0 = saved
@@ -85,12 +88,25 @@ fail_note() {  # fail_note <what failed> <error text>; 0 = saved
     [ -z "$R" ] || wait "$!"       # offline test: no race with the checks
     return 0
 }
-fail_copy() {  # fail_copy <dest>: the notes of earlier failures, onto the stick
-    k=0
+fail_copy() {  # fail_copy <dest>: the notes of earlier failures not yet brought back, onto the stick
+    k=0; tag=${1%/*}; tag=${tag##*/}
     for f in "$FAIL_DIR"/*.txt; do
         [ -f "$f" ] && mkdir -p "$1" && cp "$f" "$1/${f##*/}" 2>/dev/null && k=$((k + 1))
     done
-    [ "$k" -eq 0 ] || echo "$k note(s) of earlier failures kept in the car: $(basename "$1")/"
+    [ "$k" -eq 0 ] && [ "$ACTION" != uninstall ] && return 0
+    sync
+    for f in "$FAIL_DIR"/*.txt; do
+        [ -f "$f" ] && cmp -s "$f" "$1/${f##*/}" 2>/dev/null &&
+            mkdir -p "$FAIL_DIR/sent" && mv -f "$f" "$FAIL_DIR/sent/$tag-${f##*/}"
+    done
+    # Newest FAIL_KEEP in sent/: log folders sort by run number.
+    ls "$FAIL_DIR/sent" 2>/dev/null | sort -r | tail -n +$((FAIL_KEEP + 1)) | while read -r f; do rm -f "$FAIL_DIR/sent/$f"; done
+    if [ "$ACTION" = uninstall ]; then       # the uninstall removes them all: bring the sent ones too
+        for f in "$FAIL_DIR"/sent/*.txt; do
+            [ -f "$f" ] && mkdir -p "$1/sent" && cp "$f" "$1/sent/" 2>/dev/null
+        done
+    fi
+    [ "$k" -eq 0 ] || echo "$k note(s) of earlier failures, copied once (kept in the car under sent/): $(basename "$1")/"
 }
 
 # The media player mounts the stick read-only. Remount the stick's own mount
@@ -489,7 +505,8 @@ case "$ACTION" in
             rm -rf "$IS"
         fi
         if [ "$ACTION" = uninstall ] && [ "$rc" -eq 0 ] && [ -d "$FAIL_DIR" ]; then
-            rm -f "$FAIL_DIR"/*.txt; rmdir "$FAIL_DIR" 2>/dev/null     # copied to the stick above
+            rm -f "$FAIL_DIR"/*.txt "$FAIL_DIR"/sent/*.txt               # copied to the stick above
+            rmdir "$FAIL_DIR/sent" "$FAIL_DIR" 2>/dev/null
         fi
         # A failed automatic attempt is not retried on the next start-up.
         if [ -n "$AUTO" ] && [ "$rc" -ne 0 ]; then
