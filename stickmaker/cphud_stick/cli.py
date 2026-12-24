@@ -20,7 +20,7 @@ from . import cn, core, drives, patch, settings
 
 
 def parse(argv):
-    p = argparse.ArgumentParser(prog="stickmaker", description="制作马自达 CPHUD 安装 U 盘")
+    p = argparse.ArgumentParser(prog="stickmaker", description="制作 Mazda Connect Nexus 安装 U 盘")
     p.add_argument("--source", help="成品文件夹（bundle 或完整 U 盘内容）")
     p.add_argument("--target", help="U 盘盘符或挂载点，如 K: 或 /Volumes/STICK")
     p.add_argument("--folder", help="导出到空文件夹（之后整体拷到 U 盘根目录）")

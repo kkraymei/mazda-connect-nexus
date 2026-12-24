@@ -1,4 +1,4 @@
-# Mazda CPHUD：CarPlay / Android Auto / HiCar 导航上原厂 HUD
+# Mazda Connect Nexus：CarPlay / Android Auto / HiCar 导航上原厂 HUD
 
 把手机导航的转向箭头、距离、路名和限速显示到马自达原厂抬头显示（HUD）上，并可选装 HiCar 投屏和仪表盘页面。
 目标车机：CMU150，固件 74.00.324A，澳洲版（ADR 4A N）、欧版（EU）、北美版（NA）三个升级包。其他固件版本安装时会被拒绝。
