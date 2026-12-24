@@ -25,7 +25,7 @@ odo() { bc /com/jci/vbs/vdt com.jci.vbs.vdt OdoCount byte "$1"; }
 other() { printf 'signal sender=:1.32 -> dest=(null destination) serial=3 path=/com/jci/vbs/bcm; interface=com.jci.vbs.bcm; member=WheelSpeedNotification\n   uint32 %s\n' "$1"; }
 smdb() { printf '%s SMDB vdm_vdt_current_data available EngClnt_Te_Actl=%s TransmissionGearPosition=0 TransmChangeLeverPosition=%s\n' "$1" "$2" "$3" > "$W/smdb.new"; mv -f "$W/smdb.new" "$W/smdb"; }
 run() { $AWK -v dir="$W" -f "$HERE/dbus.awk"; }
-reset() { rm -rf "$W/www" "$W/smdb" "$W/live.new"; mkdir -p "$W/www"; }
+reset() { rm -rf "$W/www" "$W/smdb" "$W/heading" "$W/live.new"; mkdir -p "$W/www"; }
 J=$W/www/live.json
 now() { date +%s; }
 
@@ -119,6 +119,45 @@ rm -f "$W/mv.log"
 n=$(wc -l < "$W/mv.log")
 expect '[ "$n" -ge 3 ] && [ "$n" -le 6 ]' "100 broadcasts in about 1 s cost $n renames (start-up one included; at most 2 a second)"
 expect 'grep -q "EngAout_N_Actl\":700" "$J"' "the snapshot after the burst has the latest values"
+
+echo "== heading (2026-12-24): start.sh's GetPosition loop -> heading file -> live.json"
+heading() { printf '%s %s\n' "$1" "$2" > "$W/heading.new"; mv -f "$W/heading.new" "$W/heading"; }
+reset; smdb 1 130 4; heading 7 205
+{ speed 10000; sleep 1.1; speed 10000; } | run
+expect 'grep -q "\"trial.HeadingDeg\":205[,}]" "$J"' "a fresh heading is passed on as trial.HeadingDeg"
+reset; smdb 1 130 4; heading 7 205
+{ speed 10000; sleep 6.2; speed 10000; } | run
+expect '! grep -q HeadingDeg "$J"' "a heading whose sequence number has not changed for over 5 s is dropped"
+for bad in "7 360" "7 -5" "7 12.5" "7" "x"; do
+    reset; smdb 1 130 4; printf '%s\n' "$bad" > "$W/heading"
+    { speed 10000; sleep 1.1; speed 10000; } | run
+    expect '! grep -q HeadingDeg "$J"' "heading file '$bad' is ignored"
+done
+reset; smdb 1 130 4
+{ speed 10000; sleep 1.1; speed 10000; } | run
+expect '! grep -q HeadingDeg "$J"' "no heading file: no heading (the page hides the arc)"
+# The loop itself, cut out of start.sh, against a fake dbus-send that answers in dbus-send's format with a
+# made-up position (12.3456, 65.4321): only the heading may reach the file.
+loop=$(sed -n '/^# \[2026-12-24\] User: the heading arc/,/^headingloop=/p' "$HERE/start.sh" | sed '$d')
+[ -n "$loop" ] || { echo "  FAIL heading loop not found in start.sh"; fail=$((fail + 1)); }
+mkdir -p "$W/fake"
+fake_head() {
+    {
+        printf '#!/bin/sh\n'
+        printf '[ "$*" = "--print-reply --reply-timeout=900 --address=unix:path=/tmp/dbus_service_socket --type=method_call --dest=com.jci.lds.data /com/jci/lds/data com.jci.lds.data.GetPosition" ] || exit 1\n'
+        printf 'echo "method return time=1.1 sender=:1.9 -> destination=:1.200 serial=77 reply_serial=2"\n'
+        printf 'printf "   int32 1\\n   uint64 0\\n   double 12.3456\\n   double 65.4321\\n   double 41\\n   double %s\\n   double 12.5\\n   double 0\\n   double 0\\n"\n' "$1"
+    } > "$W/fake/dbus-send"
+    chmod +x "$W/fake/dbus-send"
+}
+for case in "205.4793843 205" "359.7 0" "0.2 0" "89.5 90"; do
+    set -- $case; reply=$1; want=$2; fake_head "$reply"; rm -f "$W/heading"   # expect has its own $1 $2
+    ( work=$W; PATH="$W/fake:$PATH"; eval "$loop"; sleep 1.5; kill $! 2>/dev/null ) > /dev/null 2>&1
+    expect '[ "$(cut -d" " -f2 "$W/heading" 2>/dev/null)" = "$want" ] && ! grep -q "12\.3\|65\.4" "$W/heading"' "reply heading $reply is written as $want, and no position"
+done
+printf '#!/bin/sh\nexit 1\n' > "$W/fake/dbus-send"; rm -f "$W/heading"
+( work=$W; PATH="$W/fake:$PATH"; eval "$loop"; sleep 1.5; kill $! 2>/dev/null ) > /dev/null 2>&1
+expect '[ ! -e "$W/heading" ]' "no reply (service down): no heading file"
 
 echo
 echo "RESULT: $pass passed, $fail failed"

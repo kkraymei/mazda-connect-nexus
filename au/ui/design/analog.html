@@ -345,7 +345,11 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     }
     if (HP) hpArc(T, cx, cy, R - 8, sp.arc, s);
     else if (sp.arc && SET.heading) headingArc(T, cx, cy, R - 8, sp.arc, s.heading);
-    if (!isBase() && s.autoStopped) stopLamp(cx, cy, d.ro - d.w - 8);    // last: over everything inside the ring
+    // [2026-12-24] User: smaller, so the 0-9 figures stay readable (it reached the ring, d.ro - d.w - 8 = 100).
+    // The figures sit at R - 42 = 92, 15 degrees off the hexagon's corners, where its edge is at 0.90 r;
+    // its flat bottom (0.87 r) also has to clear the heading digits at cy + 66. r = 62: edge 56 under the
+    // figures, bottom 54, top clear of the x1000 r/min caption (cy - 62). Last: over everything inside the ring.
+    if (!isBase() && s.autoStopped) stopLamp(cx, cy, 62);
   }
   // Estimated engine torque, Nm. Fitted offline to 46 recorded drives against the power worked out from
   // speed and acceleration (devkit/au/tools/power_trial.py): it rises more slowly past 0.12 mL of fuel a
@@ -1188,7 +1192,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
       { k: 'digits', zh: '數位車速', en: 'DIGITAL SPEED', hint: '右上角的大字車速' },
       { k: 'pace', zh: '行駛狀態', en: 'PACE', hint: '車速下方：停止、低速、通常、急速' },
       { k: 'lamps', zh: '檔位面板', en: 'GEAR PANEL', hint: '右下角的模式與檔位' },
-      { k: 'heading', zh: '方位弧', en: 'HEADING', hint: '轉速表底部的方位刻度', demo: true }     // the car sends no heading
+      { k: 'heading', zh: '方位弧', en: 'HEADING', hint: '轉速表底部的方位刻度' }     // on the car since 2026-12-24 (GetPosition)
     ] },
     { zh: '效果', en: 'EFFECTS', rows: [
       { k: 'trail', zh: 'G 值軌跡', en: 'G TRAIL', hint: 'G 值球走過的軌跡' },
@@ -1355,7 +1359,9 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
       istop: g(DB.istop) === 1,
       handbrake: null, // The red telltale is not a mechanical state sensor.
       epbLamp: g('com.jci.vbs.vwm.EPB_RedTelltale_copy'),
-      heading: null,                                 // the trial does not read GPS: no heading tape
+      // [2026-12-24] The unit's position service's heading (start.sh, GetPosition once a second; dbus.awk
+      // drops it after 5 s). Dead-reckoned: it holds through stops. None: no heading tape, as before.
+      heading: g('trial.HeadingDeg') !== null && g('trial.HeadingDeg') >= 0 && g('trial.HeadingDeg') < 360 ? g('trial.HeadingDeg') : null,
       oilWarn: false, dtcHw: false, dtcElec: false,  // warning lamps and DTCs: not collected yet
       fuelLow: fuelLow(g(SM + 'FuelGaugePosition'))
     };

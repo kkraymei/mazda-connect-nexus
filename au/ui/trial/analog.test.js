@@ -193,10 +193,12 @@ test('i-stop: the green mark takes the rpm number\'s place in both designs, no l
     g.ops.length = 0; g.run(3);                                   // standing, engine stopped, i-stop ready
     const marks = g.ops.filter((o) => o[0] === 'fillText' && o[1] === 'i-stop');
     assert.ok(marks.length, search + ': mark drawn');
-    for (const m of marks) assert.ok(Math.abs(m[2] - 420) < 1 && Math.abs(m[3] - 242.5) < 1, search + ': at the tachometer centre, not ' + m.slice(2, 4));
+    for (const m of marks) assert.ok(Math.abs(m[2] - 420) < 1 && Math.abs(m[3] - 241.55) < 1, search + ': at the tachometer centre, not ' + m.slice(2, 4));
     assert.ok(!g.ops.some((o) => o[0] === 'fillText' && o[1] === '0' && Math.abs(o[2] - 420) < 1 && Math.abs(o[3] - 240) < 1), 'no 0 rpm under it');
-    // One hexagon at the warm-up badge's size: tips 8 px inside the RPM ring (ro 126, ring 18): r = 100.
-    assert.ok(g.ops.some((o) => o[0] === 'moveTo' && Math.abs(o[1] - 520) < 0.01 && Math.abs(o[2] - 240) < 0.01), search + ': big hexagon');
+    // [2026-12-24] User: smaller, clear of the 0-9 figures (centres at r 92) and of the heading digits below:
+    // r = 62, its right-hand tip at x 482. The old size (r 100, tip at 520) covered the figures.
+    assert.ok(g.ops.some((o) => o[0] === 'moveTo' && Math.abs(o[1] - 482) < 0.01 && Math.abs(o[2] - 240) < 0.01), search + ': hexagon r 62');
+    assert.ok(!g.ops.some((o) => o[0] === 'moveTo' && Math.abs(o[1] - 520) < 0.01 && Math.abs(o[2] - 240) < 0.01), search + ': not the old r 100');
     v = Object.assign({}, v, { 'com.jci.vbs.vdt.EngAout_N_Actl': 380 });
     g.ops.length = 0; g.run(3);                                   // engine restarts: the number is back
     assert.ok(g.ops.some((o) => o[0] === 'fillText' && o[1] === '760' && Math.abs(o[2] - 420) < 1), search + ': rpm back');
@@ -266,6 +268,21 @@ test('estimated power: only with ?hp=1; from fuel flow and rpm, to 5 hp', () => 
   assert.equal(at(plain), null);
 });
 
+test('heading arc: shown from trial.HeadingDeg on the car, hidden without it (2026-12-24)', () => {
+  for (const search of ['', '?d=fd']) {
+    const deg = (g) => g.ops.filter((o) => o[0] === 'fillText' && /^\d{3}°$/.test(o[1])).map((o) => o[1]);
+    const g = gauge({ search }); let v = { 'trial.HeadingDeg': 205 };
+    g.serve = (now) => snapshot(now, v);
+    g.run(3);
+    assert.ok(deg(g).includes('205°'), search + ': heading digits drawn, got ' + deg(g));
+    assert.ok(g.ops.some((o) => o[0] === 'fillText' && o[1] === 'SW'), search + ': the compass point under the mark is labelled');
+    v = {}; g.ops.length = 0; g.run(3);
+    assert.deepEqual(deg(g), [], search + ': no heading, no digits');
+    v = { 'trial.HeadingDeg': 400 }; g.ops.length = 0; g.run(3);
+    assert.deepEqual(deg(g), [], search + ': out-of-range heading is ignored');
+  }
+});
+
 // What the settings page shows: the row in focus is the large name under the still (x 396, y 356).
 function focus(g) { const n = g.ops.filter((o) => o[0] === 'fillText' && o[2] === 396 && o[3] === 356); return n.length ? n[n.length - 1][1] : null; }
 function kept(g) { return JSON.parse(g.store['cphud-gauges']); }
@@ -276,8 +293,8 @@ test('settings: the knob goes through every row of all pages and stops at both e
   const g = opened(), seen = [focus(g)];
   g.key(CCW); assert.equal(focus(g), 'RXFC', 'stops at the top');
   for (let i = 0; i < 20; i++) { g.key(CW); if (focus(g) !== seen[seen.length - 1]) seen.push(focus(g)); }
-  // No heading row on the car: it sends no heading.
-  assert.deepEqual(seen, ['RXFC', 'RXFD', '狀態顯示', '速度條', '速度上限', '數位車速', '行駛狀態', '檔位面板',
+  // [2026-12-24] The heading row is back on the car: the trial now reads the heading (GetPosition).
+  assert.deepEqual(seen, ['RXFC', 'RXFD', '狀態顯示', '速度條', '速度上限', '數位車速', '行駛狀態', '檔位面板', '方位弧',
     'G 值軌跡', '峰值標記', '換檔動畫', '發光效果', '恢復預設']);
   g.key(RIGHT); assert.equal(focus(g), '恢復預設', 'no page after the last');
   g.key(LEFT); assert.equal(focus(g), '狀態顯示');

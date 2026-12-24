@@ -35,6 +35,16 @@ function smdb_load(   line, f, n, i, a) {
     }
     lever = sv["TransmChangeLeverPosition"]
 }
+# [2026-12-24] Heading for the tachometer's heading arc: start.sh rewrites <dir>/heading ("<seq> <degrees>",
+# whole degrees 0-359, from the unit's position service once a second). Like the SMDB sample it is dated by
+# when <seq> changes and counts for 5 s. No position is ever passed on, only the heading.
+function heading_load(   line, f) {
+    line = ""
+    if ((getline line < heading_file) <= 0) line = ""
+    close(heading_file)
+    if (split(line, f, " ") != 2 || f[1] == heading_seq || f[2] !~ /^[0-9]+$/ || f[2] + 0 > 359) return
+    heading_seq = f[1]; heading_at = now; heading_val = f[2] + 0
+}
 function put(k, v) { if (v == "") return; printf "%s\"%s\":%d", sep, k, v > tmp; sep = "," }
 function cur(name) { return (name in at && (fresh[name] == 0 || now - at[name] <= fresh[name])) ? val[name] : "" }
 # Two complete one-second buckets. Discard partial windows and gaps.
@@ -81,6 +91,8 @@ function write_json(   s, l, ok, i) {
         ((s != "" && s == 10000 && l != "" && l == 1) ? "true" : "false") > tmp
     for (i = 1; i <= ntrack; i++) put(key[order[i]], cur(order[i]))
     put("trial.FuelMlH", flow); put("trial.DemandPct", demand)
+    heading_load()
+    put("trial.HeadingDeg", heading_at != "" && now - heading_at <= 5 ? heading_val : "")
     if (odo_last != "") put("trial.OdoTotal", odo_total)
     for (i = 1; i <= nsmdb; i++) put("smdb.vdm_vdt_current_data." smdb_name[i], ok ? sv[smdb_name[i]] : "")
     print "}}" > tmp
@@ -96,6 +108,7 @@ function track(id, name, type, max, f, k) {
 }
 BEGIN {
     smdb_file = dir "/smdb"; tmp = dir "/live.new"; json = dir "/www/live.json"
+    heading_file = dir "/heading"; heading_seq = ""; heading_at = ""; heading_val = ""
     # Keep in step with the fields start.sh asks smdb-read for.
     nsmdb = split("EngClnt_Te_Actl TransmissionGearPosition TransmChangeLeverPosition DR_IntakeAirTemp YawRate BrakePressure Battery_StateOfCharge FuelGaugePosition", smdb_name, " ")
     for (i = 1; i <= nsmdb; i++) { smdb_want[smdb_name[i]] = 1; sv[smdb_name[i]] = "" }
