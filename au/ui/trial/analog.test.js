@@ -164,6 +164,45 @@ test('covers: drawn once decoded; unreadable pixels leave the gauge without one'
   }
 });
 
+test('covers: a PNG cover (cut on the computer) is drawn as it is, with no pixel work on the unit', () => {
+  // Run 074: cutting a JPEG in the page took the car 1814 ms and the overlay closed the gauge.
+  for (const design of ['fc', 'fd']) {
+    const covers = { fc: 'data:image/png;base64,FC', fd: 'data:image/png;base64,FD' };
+    const g = gauge({ covers, search: design === 'fd' ? '?d=fd' : '', readPixels: () => { throw new Error('no pixel work wanted'); } });
+    g.serve = (now) => snapshot(now);
+    g.run(3);
+    assert.equal(g.images.length, 1, 'only the chosen design is decoded');
+    const img = g.images[0];
+    g.ops.length = 0;
+    img.onload();
+    // readPixels throws: had the page cut the picture itself, the trace would say 'failed'.
+    assert.match(String(g.images[1] && g.images[1].src), new RegExp('^/trial-cover-' + design + '-ok-'), design + ': used as it is');
+    assert.ok(g.ops.some((o) => o[0] === 'drawImage' && o[2] === 0 && o[3] === 0), design + ': the gauge is drawn again with it');
+    assert.equal(curves((g.ops.length = 0, g.run(2), g.ops)).length, 2, 'the page goes on');
+  }
+});
+
+test('i-stop: the green mark takes the rpm number\'s place in both designs, no longer on the battery dial', () => {
+  for (const search of ['', '?d=fd']) {
+    const g = gauge({ search });
+    let v = { 'com.jci.vbs.bcm.CarSpeedResp': 10000 + 100 * 30, 'com.jci.vbs.vdt.EngAout_N_Actl': 900, 'com.jci.vbs.eem.iStpReady_Rq': 1,
+      'smdb.vdm_vdt_current_data.Battery_StateOfCharge': 150, 'smdb.vdm_vdt_current_data.TransmChangeLeverPosition': 4 };
+    g.serve = (now) => snapshot(now, v);
+    g.run(4);                                                     // driving: approached
+    v = Object.assign({}, v, { 'com.jci.vbs.bcm.CarSpeedResp': 10000, 'com.jci.vbs.vdt.EngAout_N_Actl': 0 });
+    g.ops.length = 0; g.run(3);                                   // standing, engine stopped, i-stop ready
+    const marks = g.ops.filter((o) => o[0] === 'fillText' && o[1] === 'i-stop');
+    assert.ok(marks.length, search + ': mark drawn');
+    for (const m of marks) assert.ok(Math.abs(m[2] - 420) < 1 && Math.abs(m[3] - 242.5) < 1, search + ': at the tachometer centre, not ' + m.slice(2, 4));
+    assert.ok(!g.ops.some((o) => o[0] === 'fillText' && o[1] === '0' && Math.abs(o[2] - 420) < 1 && Math.abs(o[3] - 240) < 1), 'no 0 rpm under it');
+    // One hexagon at the warm-up badge's size: tips 8 px inside the RPM ring (ro 126, ring 18): r = 100.
+    assert.ok(g.ops.some((o) => o[0] === 'moveTo' && Math.abs(o[1] - 520) < 0.01 && Math.abs(o[2] - 240) < 0.01), search + ': big hexagon');
+    v = Object.assign({}, v, { 'com.jci.vbs.vdt.EngAout_N_Actl': 380 });
+    g.ops.length = 0; g.run(3);                                   // engine restarts: the number is back
+    assert.ok(g.ops.some((o) => o[0] === 'fillText' && o[1] === '760' && Math.abs(o[2] - 420) < 1), search + ': rpm back');
+  }
+});
+
 test('pace strip: stop, slow, normal and racing, with a margin at each limit; off in settings', () => {
   const lit = (g) => { const n = g.ops.filter((o) => o[0] === 'fillText' && /^(STOP|SLOW|NORMAL|RACING)$/.test(o[1]) && o[3] === 131); return n.length ? n[n.length - 1][1] : null; };
   const g = gauge();
@@ -186,9 +225,11 @@ test('torque dial: in place of coolant in both designs, to 10 Nm; 0 idling at a 
     const g = gauge({ search: '?d=' + design });
     let v;
     g.serve = (now) => snapshot(now, { 'com.jci.vbs.bcm.CarSpeedResp': 10000 + 100 * v[2], 'com.jci.vbs.vdt.EngAout_N_Actl': v[1] / 2, 'trial.FuelMlH': v[0] });
-    // The numbers are those of devkit/au/tools/power_trial.py: 20 L/h at 2000 rpm is 249 Nm.
+    // The numbers are those of devkit/au/tools/power_trial.py: 20 L/h at 2000 rpm is 249 Nm. That fit counted
+    // 0.195 mL a pulse; dbus.awk now counts 0.200, so the same pulses read K times the mL: same torque.
+    const K = 0.200 / 0.195;
     for (const [ml, rpm, speed, want] of [[20000, 2000, 60, '250'], [1404, 700, 0, '0'], [null, 1500, 60, '—'], [35000, 2100, 60, '350'], [200000, 3000, 90, '420']]) {
-      v = [ml, rpm, speed]; g.run(3);
+      v = [ml === null ? null : Math.round(ml * K), rpm, speed]; g.run(3);
       assert.equal(at(g), want, design + ' ' + ml + ' mL/h, ' + rpm + ' rpm');
     }
     assert.ok(!g.ops.some((o) => o[0] === 'fillText' && /水溫|COOLANT/.test(o[1])));
@@ -216,8 +257,9 @@ test('estimated power: only with ?hp=1; from fuel flow and rpm, to 5 hp', () => 
   let v;
   g.serve = (now) => snapshot(now, { 'com.jci.vbs.vdt.EngAout_N_Actl': v[1] && v[1] / 2, 'trial.FuelMlH': v[0] });
   // The numbers are fuel_kw() of devkit/au/tools/power_trial.py: 249 Nm at 2000 rpm is 70 hp.
+  const K = 0.200 / 0.195;                                       // see the torque dial test
   for (const [ml, rpm, want] of [[20000, 2000, '70'], [1400, 700, '0'], [null, 1500, '—'], [35000, 2100, '105'], [200000, 3000, '175']]) {
-    v = [ml, rpm]; g.run(3);
+    v = [ml === null ? null : Math.round(ml * K), rpm]; g.run(3);
     assert.equal(at(g), want, ml + ' mL/h, ' + rpm + ' rpm');
   }
   const plain = gauge(); v = [20000, 2000]; plain.serve = g.serve; plain.run(3);

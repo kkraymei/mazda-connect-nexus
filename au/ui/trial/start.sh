@@ -253,10 +253,17 @@ cpu_log() {
     case "$out" in *"$nl"*) trace "${out#*"$nl"}" ;; esac
 }
 note "Gauge ready.\nOpen Applications > Fuel Economy Monitor."
+# [2026-12-24] User: no five-minute end any more. The trial runs until the stick is pulled, the unit
+# restarts or a part stops; the mounts come undone then as before. A file "minutes" next to this
+# script (whole minutes) still sets a limit; missing, empty or 0 = none. Each round is about a second.
+limit=0
+if [ -r "$usb/minutes" ]; then read -r limit < "$usb/minutes" || :; fi
+case "$limit" in ''|*[!0-9]*) limit=0 ;; esac
+limit=$((limit * 60))
 i=0
 last=
 last_lg=
-while [ "$i" -lt 300 ] && [ -r "$usb/TRIAL" ] && kill -0 "$http" "$monitor" 2>/dev/null; do
+while { [ "$limit" -eq 0 ] || [ "$i" -lt "$limit" ]; } && [ -r "$usb/TRIAL" ] && kill -0 "$http" "$monitor" 2>/dev/null; do
     if [ "${CPHUD_GAUGE_TRACE:-}" = 1 ] && [ "$((i % 5))" -eq 0 ]; then
         # What the page would get now (fresh values only), from the snapshot itself.
         state=$(awk '{

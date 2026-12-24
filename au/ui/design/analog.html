@@ -22,9 +22,10 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
    RXFD (design 'fd'): Rei blue on white, deep blue numerals and crimson warning cells.
    Centre: tachometer 0-9000 rpm (7000-9000 red), rpm in the middle. Right: G meter (direction ring, G ball with
    trail and per-direction peaks, combined G). Small dials: intake air, estimated torque, fuel flow,
-   battery charge with inferred i-stop (FC). Along the bottom: rpm and fuel flow over the last 30 s, and the
+   battery charge (FC); the inferred i-stop mark replaces the rpm number. Along the bottom: rpm and fuel flow over the last 30 s, and the
    gear panel (mode, lever, gear or parking brake). The handbrake message is not yet verified on this car.
-   Behind it all, faintly: a cover picture, if covers.local.js is there (kept out of git).
+   Behind it all, faintly: a cover picture, if covers.local.js is there (kept out of git; for the car,
+   cut ahead by trial/precut_covers.py so the unit does no pixel work).
    ES5 + Canvas 2D only (the CMU's Opera 12): no setLineDash, no CSS variables.
    Text is the CMU's own fonts only (MYingHeiT, Tipperary, served from mzd-emu/jci/fonts here).
    A settings page (press or stick down) picks the gauge and switches its parts on and off; each gauge
@@ -338,21 +339,26 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
       duo('轉速', 'RPM', cx, cy + 42, 15, 10, T.dim, 'center');
     } else {
       var hot = s.rpm !== null && s.rpm >= 7000;
-      txt(s.rpm === null ? '—' : String(Math.round(s.rpm / 10) * 10), cx, cy, fnt(60, NUM), hot ? T.zone : T.num, 'center', hot ? T.zoneGlow : T.numGlow, 10);
+      // [2026-12-23] User: the green i-stop mark sits where the rpm number is (it was on the battery
+      // dial, FC only); while the engine is auto-stopped the number would read 0 anyway. Both designs.
+      if (!s.autoStopped) txt(s.rpm === null ? '—' : String(Math.round(s.rpm / 10) * 10), cx, cy, fnt(60, NUM), hot ? T.zone : T.num, 'center', hot ? T.zoneGlow : T.numGlow, 10);
     }
     if (HP) hpArc(T, cx, cy, R - 8, sp.arc, s);
     else if (sp.arc && SET.heading) headingArc(T, cx, cy, R - 8, sp.arc, s.heading);
+    if (!isBase() && s.autoStopped) stopLamp(cx, cy, d.ro - d.w - 8);    // last: over everything inside the ring
   }
   // Estimated engine torque, Nm. Fitted offline to 46 recorded drives against the power worked out from
   // speed and acceleration (devkit/au/tools/power_trial.py): it rises more slowly past 0.12 mL of fuel a
   // revolution. Typically within 10-15 % when pulling, too high near full throttle, where it is held at
   // the engine's published 420 Nm. Fuel flow is a two-second mean. Idling at a standstill counts as 0:
   // one fuel pulse more or less there moves it by 20 Nm.
-  var NM_MAX = 420;
+  // [2026-12-24] The fit used 0.195 mL a fuel pulse; the flow now comes at 0.200 (dbus.awk). NM_FIT turns
+  // it back into the fit's units, so the same pulses still give the same torque.
+  var NM_MAX = 420, NM_FIT = 0.195 / 0.200;
   function estNm(s) {
     if (s.flow === null || !(s.rpm > 400)) return null;
     if (s.speed < 1 && s.rpm < 1000) return 0;
-    var u = s.flow * 1000 / 60 / s.rpm;              // mL a revolution
+    var u = s.flow * 1000 / 60 / s.rpm * NM_FIT;     // mL a revolution, in the fit's units
     return clamp(2053 * Math.min(u, 0.12) + 929 * Math.max(u - 0.12, 0) - 41, 0, NM_MAX);
   }
   // Preview only (?hp=1): the same as power, in the gap at the bottom of the tachometer, where the heading
@@ -630,13 +636,17 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     if (T.rimGlow) { glowOn(T.rimGlow, 8); }
     c.stroke(); noGlow();
   }
-  function stopLamp(cx, cy) {
-    hexPath(cx, cy, 40);
-    c.strokeStyle = '#55ff98'; c.lineWidth = 2;
-    glowOn('#16ed76', 8); c.stroke(); noGlow();
-    hexPath(cx, cy, 35);
+  // [2026-12-23] The inferred i-stop mark. On the tachometer since 12-23 (user), in place of the rpm number,
+  // at the warm-up badge's size (user, 18:38: one hexagon, bigger; the four-hexagon cluster was dropped):
+  // tips 8 px inside the RPM ring, covering its numerals and captions while it shows.
+  function stopLamp(cx, cy, r) {
+    var k = r / 40;
+    hexPath(cx, cy, r);
+    c.strokeStyle = '#55ff98'; c.lineWidth = 2 * k;
+    glowOn('#16ed76', 8 * k); c.stroke(); noGlow();
+    hexPath(cx, cy, r - 5 * k);
     c.fillStyle = '#55ff98'; c.fill();
-    txt('i-stop', cx, cy + 1, fnt(18, NUM), '#052816', 'center');
+    txt('i-stop', cx, cy + k, fnt(Math.round(18 * k), NUM), '#052816', 'center');
   }
   function smallSpec(cx, cy, R, sp) {
     return { x: cx, y: cy, ro: R - 6, w: 9, a0: 135, sweep: 270, min: sp.min, max: sp.max, step: (sp.max - sp.min) / 24, zones: sp.zones };
@@ -646,7 +656,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
     var d = smallSpec(cx, cy, R, sp), lit = v === null ? sp.min : clamp(v, sp.min, sp.max);   // null: no reading, nothing lit
     if (!isBase()) {
       ringImage(T, id, d, lit, [Math.round(cx) - half, Math.round(cy) - half, 2 * half, 2 * half], id === 'flow' || id === 'torque' ? 10 : 3);
-      if (stopped) stopLamp(cx, cy);
+      if (stopped) stopLamp(cx, cy, 40);
       else txt(v === null ? '—' : sp.fmt(v), cx, cy - 4, fnt(R * 0.46, NUM), T.num, 'center', T.numGlow, 6);
       return;
     }
@@ -1052,7 +1062,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
                         [cx - box, cy + box, 2 * box, low - cy - box]],
       key: function (s) {
         return [warmFrame, num(s.rpm, 0.1), s.rpm >= 7000, litCells(tachSpec(cx, cy, R, TACH), s.rpm || 0), num(peak.rpm, 0.02),
-                num(brakePct(s), 1), num(s.demand, 1), num(s.heading, 1), HP && hpShown(s)].join();
+                num(brakePct(s), 1), num(s.demand, 1), num(s.heading, 1), HP && hpShown(s), !!s.autoStopped].join();
       }, draw: function (s) { tachDial(T, cx, cy, R, TACH, s); } });
     list.push({ rects: [], key: function (s) {       // the ball and its trail to the pixel: at rest nothing is redrawn
         var S = GM.rb, k = [gMag(s).toFixed(2), gMag(s) > GHOT, litCells(gSpec(0, 0, MAIN.rR, GM), gMag(s)), num(gPos(s.lat), S), num(gPos(s.lon), S), peakVer], i;
@@ -1092,7 +1102,11 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
       coverLayers[key] = null;
       img.onload = function () {
         var began = Date.now(), layer = null;
-        try { layer = coverPixels(img, key); } catch (err) { /* pixels not readable: no cover */ }
+        // [2026-12-23] Run 074: cutting a JPEG cover here took the car's Opera 1814 ms, the heartbeat
+        // went stale and the overlay closed the gauge as soon as it opened. trial/precut_covers.py now
+        // cuts it on the computer: a PNG cover is the finished 800x480 layer, used as it is.
+        if (/^data:image\/png/.test(window.gaugeCovers[key])) layer = img;
+        else try { layer = coverPixels(img, key); } catch (err) { /* pixels not readable: no cover */ }
         // The unit's Opera has not shown this yet: one line in trial.log says if it worked and the ms.
         if (SOURCE === 'live') new window.Image().src = '/trial-cover-' + key + (layer ? '-ok-' : '-failed-') + (Date.now() - began) + '.gif';
         if (!layer) return;
@@ -1136,7 +1150,7 @@ canvas { display: block; width: 800px; height: 480px; margin: 0 auto; }
   var FC_DIALS = [
     ['intake', 78, 180, 56, 59, SMALL.intake, function (s) { return s.intake; }],
     ['torque', 210, 180, 56, 59, SMALL.torque, estNm],
-    ['battery', 78, 312, 56, 59, SMALL.battery, function (s) { return socPct(s.socRaw); }, true],
+    ['battery', 78, 312, 56, 59, SMALL.battery, function (s) { return socPct(s.socRaw); }],
     ['flow', 210, 312, 56, 59, SMALL.flow, function (s) { return s.flow; }]
   ];
 

@@ -43,7 +43,9 @@ function roll_fuel(   i, rev, kmh, acc, raw) {
     flow = demand = ""
     if (now == bucket + 1 && seen_fuel && now - fuel_at <= 3) {
         if (ready) {
-            flow = (pulses + prev_pulses) * 351
+            # mL/h from two seconds of FuelPulse: 0.200 mL a pulse x 1800 (was 0.195 x 1800 = 351;
+            # 2026-12-23 drive of 42 km against the car's own average, see devkit/au/docs/vehicle-signals.md).
+            flow = (pulses + prev_pulses) * 360
             if (cnt["rpm"] && cnt["speed"] && cnt["lon"] && valid_prev) {
                 rev = avg("rpm") * 2
                 kmh = (avg("speed") - 10000) / 100

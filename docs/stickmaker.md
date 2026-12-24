@@ -5,7 +5,7 @@
 ## 运行
 
 - **Windows**：双击 `stickmaker/StickMaker.cmd`。需要 Python 3.8 或更新版本（python.org 安装包默认带 Tk 界面库）。
-- **macOS / Linux**：`python3 stickmaker`（Linux 需要系统的 `python3-tk` 包）。
+- **macOS / Linux**：`python3 stickmaker`（Linux 需要系统的 `python3-tk` 包）。macOS 上 U 盘是 `/Volumes/<卷标>`，如 `--target /Volumes/KINGSTON`；Anaconda 的 Python 自带 Tk。
 - **命令行**（任何系统）：
 
   ```bash
