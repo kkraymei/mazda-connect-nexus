@@ -101,7 +101,7 @@ drive() {  # drive <first pulse count>: four whole seconds of 5 pulses each at 4
 }
 reset; smdb 1 130 4
 { epb 1; drive 245; } | run
-expect 'grep -q "\"trial.FuelMlH\":3510[,}]" "$J"' "5 pulses a second read 3510 mL/h, across the count's wrap at 255"
+expect 'grep -q "\"trial.FuelMlH\":3600[,}]" "$J"' "5 pulses a second read 3600 mL/h (0.200 mL a pulse), across the count's wrap at 255"
 expect 'grep -qE "\"trial.DemandPct\":(3[0-9]|4[0-9])[,}]" "$J"' "relative demand is given while moving (0.2 pulses a turn)"
 expect 'grep -q "EPB_RedTelltale_copy\":1" "$J"' "the parking-brake lamp is kept: broadcast on change only"
 reset; smdb 1 130 4
