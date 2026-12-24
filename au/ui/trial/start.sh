@@ -166,6 +166,25 @@ monitor=$!; pids="$pids $monitor"
     done
 ) &
 smdbloop=$!; pids="$pids $smdbloop"
+# [2026-12-24] User: the heading arc ("compass") never showed on the car, the trial had no heading. Once a
+# second ask the unit's position service (com.jci.lds.data.GetPosition: read-only, the query the HUD check's
+# GPS log and community speedometers send) and keep only its heading, the sixth of nine values, as
+# "<seq> <whole degrees>" in $work/heading for dbus.awk. No position is kept or written. It is dead-reckoned
+# (gyro and wheel speed), so it holds through stops (12-24 drive 087). dbus-send gives up after 0.9 s;
+# killing it at cleanup is harmless (unlike smdb-read).
+(
+    seq=0
+    while :; do
+        seq=$((seq + 1))
+        dbus-send --print-reply --reply-timeout=900 --address=unix:path=/tmp/dbus_service_socket \
+                --type=method_call --dest=com.jci.lds.data /com/jci/lds/data com.jci.lds.data.GetPosition 2>/dev/null |
+            awk -v seq="$seq" '$1 ~ /^(int32|uint64|double)$/ { v[++n] = $2 }
+                END { if (n >= 9 && v[6] ~ /^[0-9]+(\.[0-9]*)?$/ && v[6] + 0 < 360) printf "%s %d\n", seq, int(v[6] + 0.5) % 360 }' \
+                > "$work/heading.new" && [ -s "$work/heading.new" ] && mv -f "$work/heading.new" "$work/heading" || :
+        sleep 1
+    done
+) &
+headingloop=$!; pids="$pids $headingloop"
 sleep 2
 kill -0 "$http" "$monitor" 2>/dev/null || abort 'data service did not start'
 busybox wget -q -T 2 -O /dev/null http://127.0.0.1:2951/live.json ||
