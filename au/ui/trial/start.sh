@@ -256,9 +256,13 @@ note "Gauge ready.\nOpen Applications > Fuel Economy Monitor."
 # [2026-12-24] User: no five-minute end any more. The trial runs until the stick is pulled, the unit
 # restarts or a part stops; the mounts come undone then as before. A file "minutes" next to this
 # script (whole minutes) still sets a limit; missing, empty or 0 = none. Each round is about a second.
+# Written on Windows the line ends in CR; "08" would be octal (an error) in BusyBox arithmetic, so leading
+# zeros go; more than 5 digits (over 69 days) counts as none rather than overflowing.
 limit=0
 if [ -r "$usb/minutes" ]; then read -r limit < "$usb/minutes" || :; fi
-case "$limit" in ''|*[!0-9]*) limit=0 ;; esac
+limit=${limit%"$(printf '\r')"}
+while :; do case "$limit" in 0?*) limit=${limit#0} ;; *) break ;; esac; done
+case "$limit" in ''|*[!0-9]*|??????*) limit=0 ;; esac
 limit=$((limit * 60))
 i=0
 last=

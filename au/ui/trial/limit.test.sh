@@ -16,4 +16,7 @@ check() {  # check <file content or -> <want seconds>
     else fail=$((fail + 1)); echo "  FAIL minutes '$1' -> $got s, want $2"; fi
 }
 check - 0; check '' 0; check 0 0; check 5 300; check 30 1800; check abc 0; check '-3' 0; check '2.5' 0
+# 2026-12-24: leading zeros (BusyBox read "08" as bad octal and the gauge did not start), a Windows CR,
+# and numbers too long to multiply safely
+check 08 480; check 09 540; check 010 600; check 00 0; check "$(printf '8\r')" 480; check 999999 0; check 99999 5999940
 echo; echo "RESULT: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
