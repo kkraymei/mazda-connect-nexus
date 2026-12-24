@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from . import cn, core, drives, patch, settings
 
-APP = "马自达 CPHUD · U 盘制作"
+APP = "Mazda Connect Nexus · U 盘制作"
 
 
 class App(tk.Tk):
