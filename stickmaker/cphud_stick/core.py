@@ -121,7 +121,7 @@ class Source:
         if not v and self.has("cphud-au/VERSION"):
             with open(self.path("cphud-au/VERSION"), encoding="utf-8") as f:
                 v = f.read().strip()
-        v = (v or "au-unknown").split("+", 1)[0]
+        v = (v or "unknown").split("+", 1)[0]
         return v
 
     def describe(self):

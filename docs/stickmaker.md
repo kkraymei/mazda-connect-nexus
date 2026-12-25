@@ -9,14 +9,43 @@
 - **命令行**（任何系统）：
 
   ```bash
-  python stickmaker --list --source out/bundle-au-0.3.14            # 看成品里有哪些功能、电脑上有哪些 U 盘
-  python stickmaker --source out/bundle-au-0.3.14 --target K: --features speedlimit,androidauto,iap2
-  python stickmaker --source out/bundle-au-0.3.14 --folder D:/stick-copy --features all
-  python stickmaker --source out/bundle-au-0.3.14 --target K: --region na                 # 北美（左舵，英制）
-  python stickmaker --source out/bundle-au-0.3.14 --target K: --region eu --steering rhd  # 右舵的欧版车
+  python stickmaker --list --source out/bundle-1.0.0            # 看成品里有哪些功能、电脑上有哪些 U 盘
+  python stickmaker --source out/bundle-1.0.0 --target K: --features speedlimit,androidauto,iap2
+  python stickmaker --source out/bundle-1.0.0 --folder D:/stick-copy --features all
+  python stickmaker --source out/bundle-1.0.0 --target K: --region na                 # 北美（左舵，英制）
+  python stickmaker --source out/bundle-1.0.0 --target K: --region eu --steering rhd  # 右舵的欧版车
   python stickmaker --verify K:                                       # 只校验一张已写好的 U 盘
-  python stickmaker --source out/bundle-au-0.3.14 --features all --patch --target K: --check   # 小补丁，见下
+  python stickmaker --source out/bundle-1.0.0 --features all --patch --target K: --check   # 小补丁，见下
   ```
+
+## 自动更新（GitHub Releases）
+
+更新来源固定为 <https://github.com/kkraymei/mazda-connect-nexus> 的正式 Releases。制盘软件窗口启动后会在后台自动检查一次；
+底部显示当前版本 `1.0.0`，发现更新后按钮变成「更新到 vX.Y.Z」，确认后自动下载、校验、安装并重启。
+
+- 只接受 `vX.Y.Z` 标签的正式版，草稿和预发布版不参与。一次更新包含两件公开发布的成品：
+  `cphud-stickmaker-X.Y.Z.zip`（制盘软件）和 `cphud-bundle-X.Y.Z.zip`（车机成品包），以及 `SHA256SUMS`。
+- 下载后逐个核对 `SHA256SUMS`（GitHub 返回了资产摘要时也一并核对），再检查压缩包路径、新版程序自报的版本和成品包里的 `bundle.json` 全部文件哈希；
+  任何一项不符都会放弃，不改现有文件。
+- 新成品包安装到软件旁边的 `out/bundle-X.Y.Z/`，下次制盘默认选它；已有同名文件夹会改名备份为 `*-old-<时间>`。
+- 新版程序由独立的小助手在原窗口退出后替换：旧程序备份为 `stickmaker-old-<旧版本>-<时间>/`，失败会恢复旧程序并撤回新成品包；
+  成功后自动重新打开新版。下载暂存和安装日志在隐藏文件夹 `.nexus-update-*`，重启确认无误后可删除。
+- **个人数据只在本地**：`stickmaker/settings.local.json`（含车机蓝牙地址、上次的选择）、`hichain.dat` 配对记录、录制日志都不在发布包里，
+  也不会被上传；更新时 `settings.local.json` 原样带到新版程序，只把成品来源改到刚安装的成品包。
+- 从源码目录（含 `au/VERSION` 和 `tools/build_bundle.sh` 的 git 检出）运行时不会覆盖源码，只提示新版本；开发者用 `git pull`，
+  或用 `--download-update DIR` 获取并校验发布包。PyInstaller 之类的单文件打包也不原地替换，请从 Releases 手动下载。
+
+命令行：
+
+```bash
+python stickmaker --version                         # Mazda Connect Nexus stickmaker 1.0.0
+python stickmaker --check-update                    # 只检查并报告，不下载
+python stickmaker --update --yes                    # 发布包：下载、校验，本命令退出后安装（装在别处的源码副本仍拒绝覆盖）
+python stickmaker --download-update D:/nexus-update # 只下载两个 zip 到文件夹并校验，适合开发者或离线转存
+```
+
+检查、下载需要能访问 `api.github.com` 和 `github.com`；离线或 GitHub 限流时只在记录区提示，不影响制盘。
+更新包不是代码签名程序，SHA-256 用于发现下载损坏或与发布清单不一致；信任根是这个 GitHub 仓库的 HTTPS 发布页。
 
 ## 界面上的四步
 
@@ -78,7 +107,7 @@
 命令行：
 
 ```bash
-python stickmaker --source out/bundle-au-0.3.14 --mode cn-install --firmware D:/AXELA-KD5J-31-42.1.zip --target K:
+python stickmaker --source out/bundle-1.0.0 --mode cn-install --firmware D:/AXELA-KD5J-31-42.1.zip --target K:
 python stickmaker --mode cn-restore --firmware D:/AXELA-KD5J-31-42.1.zip --target K:
 python stickmaker --mode cn-calibrate --arrows my-arrows.conf --target K:
 ```
@@ -91,7 +120,7 @@ CN 盘不写 `.up` 触发文件。原厂固件只在本机读取，不进成品�
   `cphud-au/logs/`（检查和录制记录）、`cphud-au/hicar/state/`（配对记录）、仪表的 `trial.log` 留在原处。
   确认新盘没问题后，可以自己删掉 `_cphud-old-*`。
 - 按勾选生成 `cphud-au/MD5SUMS`（安装器只认清单里的补丁）、`VERSION`、`auto_action`、HiCar 和 iAP2 各自的清单。
-- `VERSION` 形如 `au-0.3.14+sl.aa.ip-1a2b3c4d`：功能代号加内容哈希。功能或任何文件变了，版本号就变，车机才会重新安装；完全相同的盘再插不会重复安装。
+- `VERSION` 形如 `1.0.0+sl.aa.ip-1a2b3c4d`：项目版本、功能代号加内容哈希。功能或任何文件变了，版本号就变，车机才会重新安装；完全相同的盘再插不会重复安装。
 - 生成两个 `.up` 触发文件（车机更新扫描程序据此启动 U 盘上的 `t`）。
 - 最后写 `cphud-stick.json`（写了什么、各文件 SHA-256），并逐个读回比对。
 
@@ -100,8 +129,8 @@ CN 盘不写 `.up` 触发文件。原厂固件只在本机读取，不进成品�
 盘已经由制盘软件做好，只改了几个文件时，不用整盘重写。界面上勾「只写有变化的文件」再点「写入」，或点「补丁文件夹…」；命令行：
 
 ```bash
-python stickmaker --source out/bundle-au-0.3.14 --features all --patch --target K: --check   # 和所选成品比较，只列出要改的文件
-python stickmaker --source out/bundle-au-0.3.14 --features all --patch --target K:           # 写入
+python stickmaker --source out/bundle-1.0.0 --features all --patch --target K: --check   # 和所选成品比较，只列出要改的文件
+python stickmaker --source out/bundle-1.0.0 --features all --patch --target K:           # 写入
 python stickmaker --patch <补丁文件夹> --target K:                                            # 用补丁文件夹
 ```
 

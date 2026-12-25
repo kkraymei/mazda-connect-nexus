@@ -1,5 +1,9 @@
 # Build output
 /out/
+# Auto-updater staging (downloads, verified files, apply log); never committed
+/.nexus-update-*/
+# Cross compiler checked out locally by the build docs (version pinned in mazda/m3-toolchain.commit)
+/mazda/m3-toolchain/
 /au/hicar/out/
 /cn/out/
 /au/carlife/out/

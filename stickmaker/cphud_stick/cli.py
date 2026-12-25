@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Command line of the stick maker (same core as the window).
 
-  python product/stickmaker --list --source product/out/bundle-au-0.3.12
+  python product/stickmaker --version
+  python product/stickmaker --check-update
+  python product/stickmaker --list --source product/out/bundle-1.0.0
   python product/stickmaker --source <bundle> --target K: --mode auto-install --features speedlimit,androidauto,iap2
   python product/stickmaker --source <bundle> --folder D:\\stick-copy --features all
   python product/stickmaker --verify K:
@@ -16,11 +18,15 @@ import argparse
 import os
 import sys
 
-from . import cn, core, drives, patch, settings
+from . import __version__, cn, core, drives, patch, settings, updater
 
 
 def parse(argv):
     p = argparse.ArgumentParser(prog="stickmaker", description="制作 Mazda Connect Nexus 安装 U 盘")
+    p.add_argument("--version", action="store_true", help="显示制盘软件版本号")
+    p.add_argument("--check-update", action="store_true", help="向 GitHub 检查新版本（不下载、不修改）")
+    p.add_argument("--update", action="store_true", help="下载、校验并安装最新版制盘软件和成品包（发布包）")
+    p.add_argument("--download-update", metavar="DIR", help="只下载并校验最新版更新包到 DIR，不安装")
     p.add_argument("--source", help="成品文件夹（bundle 或完整 U 盘内容）")
     p.add_argument("--target", help="U 盘盘符或挂载点，如 K: 或 /Volumes/STICK")
     p.add_argument("--folder", help="导出到空文件夹（之后整体拷到 U 盘根目录）")
@@ -57,6 +63,11 @@ def main(argv):
         except (AttributeError, ValueError):
             pass
     a = parse(argv)
+    if a.version:
+        print("Mazda Connect Nexus stickmaker %s" % __version__)
+        return 0
+    if a.check_update or a.update or a.download_update:
+        return update_main(a)
     if a.verify:
         return 1 if core.verify(a.verify) else 0
     if a.check and a.patch is None:
@@ -178,3 +189,61 @@ def main_cn(a):
     finally:
         if plan is not None:
             plan.cleanup()
+
+
+def update_main(a):
+    """Command line side of updater.py: report, download, or schedule an install."""
+    try:
+        rel = updater.fetch_latest_release()
+    except updater.UpdateError as e:
+        print("检查更新失败：%s" % e, file=sys.stderr)
+        return 1
+    print("当前版本 %s，GitHub 最新正式版 v%s（%s）。" % (__version__, rel.version, updater.REPOSITORY))
+    try:
+        newer = updater.is_newer(rel.version, __version__)
+    except updater.UpdateError as e:
+        print("检查更新失败：%s" % e, file=sys.stderr)
+        return 1
+    if not newer:
+        print("已经是最新版本，无需更新。")
+        return 0
+    print("发现新版本 v%s：%s" % (rel.version, rel.html_url))
+    if a.check_update:
+        return 0
+    if a.download_update:
+        dest = os.path.abspath(os.path.expanduser(a.download_update))
+        try:
+            paths = updater.download_release(rel, dest, log=lambda m: print(m))
+        except updater.UpdateError as e:
+            print("下载更新失败：%s" % e, file=sys.stderr)
+            return 1
+        print("已下载并通过 SHA-256 校验：")
+        for label in ("stickmaker", "bundle"):
+            print("  %s" % paths[label])
+        return 0
+    if updater.is_source_checkout(settings.PRODUCT):
+        print("当前在源码目录中运行，不会覆盖源码。请用 git pull 获取源码；"
+              "要拿发布包可用 --download-update DIR。", file=sys.stderr)
+        return 2
+    if getattr(sys, "frozen", False):
+        print("这是打包后的程序，不能原地自动更新；请从 Releases 下载新版。", file=sys.stderr)
+        return 2
+    if not a.yes:
+        try:
+            answer = input("下载、校验并安装 v%s？安装在本命令退出后进行，个人设置会保留（输入 y 确认）：" % rel.version)
+        except EOFError:
+            return 1
+        if answer.strip().lower() != "y":
+            print("已取消。")
+            return 1
+    try:
+        staged = updater.stage_update(rel, settings.PRODUCT, log=lambda m: print(m))
+        log_path = updater.spawn_apply(staged, app_root=updater.APP_ROOT, product_root=settings.PRODUCT,
+                                       python_exe=sys.executable, relaunch=False)
+    except updater.UpdateError as e:
+        print("更新失败：%s" % e, file=sys.stderr)
+        return 1
+    print("更新 v%s 已下载并通过校验，安装程序会在本命令退出后替换程序文件并保留 settings.local.json。" % rel.version)
+    print("更新日志：%s" % log_path)
+    print("几秒后运行 `python stickmaker --version` 应显示 %s。" % rel.version)
+    return 0
