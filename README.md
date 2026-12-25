@@ -1,5 +1,43 @@
 # Mazda Connect Nexus：CarPlay / Android Auto / HiCar 导航上原厂 HUD
 
+## English overview
+
+**Mazda Connect Nexus** is an unofficial community modification that brings smartphone navigation to the
+factory head-up display (HUD) of supported Mazda vehicles. It targets the **CMU150** infotainment unit on
+firmware **74.00.324A**, with packages for Australia/New Zealand (`ADR 4A N`), Europe (`EU`), and North
+America (`NA`). The installer rejects other firmware versions.
+
+The project shows turn arrows, distances, street names, lane guidance, and speed-limit information on the
+original HUD for CarPlay and Android Auto. Optional features add Huawei HiCar projection with HUD navigation
+and a circular gauge page overlaid on the center display. Features can be enabled individually when preparing
+the USB drive with **StickMaker**, a Python desktop application with both a graphical interface and a command
+line.
+
+**Installation and safety.** Use StickMaker to write a FAT32 USB drive, insert it into the car while the engine
+is running, and follow the countdown or on-screen menu. Before changing anything, the installer performs a
+read-only compatibility check. It records every change it makes, so uninstalling reverts only this package and
+leaves other modifications intact. Select the region and steering side when creating the stick; the on-unit
+check compares them with the vehicle. The EU and NA packages have completed installation, verification, and
+uninstall in an emulator with their respective OEM firmware, but have not yet been tested on a real vehicle.
+
+**Chinese-market head units.** The `cn/` directory is a separate, experimental implementation for the Desay SV
+G5 (Yuelian G5) head unit. Its CarLife HUD supports firmware `KD5J-31-042.1` and `KD5T-31-042.1`; these images
+must never be mixed. Choose by firmware version, part number, and Bose versus non-Bose amplifier, not by
+vehicle model. It has not been verified on a real car, and only CarLife currently supports StickMaker
+installation; CarPlay and HiCar support there remain experimental.
+
+**Getting started.** Download `cphud-bundle-<version>.zip` from
+[GitHub Releases](https://github.com/kkraymei/mazda-connect-nexus/releases), then follow the
+[StickMaker guide](docs/stickmaker.md) (in Chinese). StickMaker checks this repository for updates
+automatically and can download, verify with SHA-256, and install new versions of both the desktop app and the
+product bundle. StickMaker keeps personal settings locally; the head unit's Bluetooth address and optional
+pairing data are used only for the stick you create and are never uploaded to this repository. Build
+instructions and technical notes are under [docs/](docs/) and in the Chinese sections below.
+
+Mazda Connect Nexus is free software under the GNU Affero General Public License v3.0 (see [LICENSE](LICENSE)).
+It is an independent community project, not affiliated with or endorsed by Mazda Motor Corporation. Use at your
+own risk.
+
 把手机导航的转向箭头、距离、路名和限速显示到马自达原厂抬头显示（HUD）上，并可选装 HiCar 投屏和仪表盘页面。
 目标车机：CMU150，固件 74.00.324A，澳洲版（ADR 4A N）、欧版（EU）、北美版（NA）三个升级包。其他固件版本安装时会被拒绝。
 制盘时选地区和左右舵（右舵靠左行驶、左舵靠右行驶），见 [docs/stickmaker.md](docs/stickmaker.md#地区与左右舵)；
