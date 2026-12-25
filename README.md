@@ -1,5 +1,9 @@
 # Mazda Connect Nexus：CarPlay / Android Auto / HiCar 导航上原厂 HUD
 
+将 CarPlay 和 Android Auto 导航信息显示在受支持马自达车型的原厂 HUD 上。面向 CMU150 74.00.324A 固件，HiCar 为可选功能；欧版和北美版仅经模拟器验证。
+
+Show CarPlay and Android Auto directions on the factory Mazda HUD. Targets CMU150 firmware 74.00.324A, with optional HiCar; EU and North American builds are emulator-tested only.
+
 ## English overview
 
 **Mazda Connect Nexus** is an unofficial community modification that brings smartphone navigation to the
