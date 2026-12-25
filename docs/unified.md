@@ -129,7 +129,7 @@ decisions for replay at home.
 ## Build
 
 ```sh
-git submodule update --init mazda/m3-toolchain   # or set M3TOOLCHAIN_DIR
+git clone https://github.com/lmagder/m3-toolchain ~/m3-toolchain   # pin: mazda/m3-toolchain.commit
 tools/docker-build.sh release                    # x86_64 container, any host
 tools/package.sh                                 # -> dist/hud-mod/ + dist/hud-mod.zip
 test/unified/run.sh                              # host test of the hand-off (SAN=thread|address, DIAG=1)

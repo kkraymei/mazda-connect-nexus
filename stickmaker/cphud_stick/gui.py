@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import cn, core, drives, patch, settings
+from . import __version__, cn, core, drives, patch, settings, updater
 
 APP = "Mazda Connect Nexus · U 盘制作"
 
@@ -24,6 +24,9 @@ class App(tk.Tk):
         self.drive_list = []
         self.logq = queue.Queue()
         self.busy = False
+        self.update_busy = False
+        self.latest_release = None
+        self.closing = False
 
         self.v_source = tk.StringVar(value=settings.first_source(self.cfg))
         self.v_target_kind = tk.StringVar(value=self.cfg.get("target_kind", "drive"))
@@ -47,6 +50,7 @@ class App(tk.Tk):
         self.v_patch = tk.BooleanVar(value=False)            # not kept: a full write is the normal way
         self.v_summary = tk.StringVar()
         self.v_source_info = tk.StringVar()
+        self.v_update = tk.StringVar(value="当前版本 %s · 启动后自动检查 GitHub 更新" % __version__)
 
         self._build()
         self.load_source()
@@ -55,6 +59,7 @@ class App(tk.Tk):
                   self.v_cn_mode, self.v_cn_fw, self.v_cn_arrows] + list(self.v_feat.values()):
             v.trace_add("write", lambda *_: self.update_state())
         self.after(100, self._pump_log)
+        self.after(1200, lambda: self.check_updates(auto=True))
 
     # ------------------------------------------------------------------ layout --
     def _build(self):
@@ -181,6 +186,10 @@ class App(tk.Tk):
         self.cb_patch.grid(row=0, column=1, padx=4)
         self.b_patch = ttk.Button(f5, text="补丁文件夹…", command=self.pick_patch)
         self.b_patch.grid(row=0, column=2, padx=4)
+        self.b_update = ttk.Button(f5, text="检查更新", command=self.on_update_click)
+        self.b_update.grid(row=1, column=3, sticky="e", padx=4, pady=(6, 0))
+        ttk.Label(f5, textvariable=self.v_update, foreground="#555", wraplength=650, justify="left").grid(
+            row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
 
         lf = ttk.LabelFrame(outer, text="记录")
         lf.grid(row=6, column=0, sticky="nsew", **pad)
@@ -202,6 +211,9 @@ class App(tk.Tk):
                 msg = self.logq.get_nowait()
             except queue.Empty:
                 break
+            if isinstance(msg, tuple) and len(msg) == 3 and msg[0] == "update":
+                self._update_event(msg[1], msg[2])
+                continue
             if msg is _DONE:
                 self.busy = False
                 self.update_state()
@@ -210,7 +222,146 @@ class App(tk.Tk):
             self.txt.insert("end", msg + "\n")
             self.txt.see("end")
             self.txt.configure(state="disabled")
+        if self.closing:
+            return
         self.after(100, self._pump_log)
+
+    # -------------------------------------------------------------------- updates --
+    def _refresh_update_button(self):
+        if not hasattr(self, "b_update"):
+            return
+        busy = self.busy or self.update_busy
+        self.b_update.state(["disabled"] if busy else ["!disabled"])
+
+    def on_update_click(self):
+        if self.busy or self.update_busy:
+            return
+        if self.latest_release is not None:
+            self.ask_update(self.latest_release)
+        else:
+            self.check_updates(auto=False)
+
+    def check_updates(self, auto=False):
+        """Ask GitHub Releases for the latest stable version, off the UI thread."""
+        if self.busy or self.update_busy:
+            return
+        self.update_busy = True
+        self._refresh_update_button()
+        self.v_update.set("正在检查更新…（当前版本 %s）" % __version__)
+        self.log("—— 检查更新：%s" % updater.REPOSITORY)
+
+        def work():
+            try:
+                rel = updater.fetch_latest_release()
+                newer = updater.is_newer(rel.version, __version__)
+                self.logq.put(("update", "checked", (rel, newer, auto)))
+            except updater.UpdateError as e:
+                self.logq.put(("update", "error", (str(e), auto)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_event(self, action, payload):
+        if action == "checked":
+            rel, newer, auto = payload
+            self.update_busy = False
+            if newer:
+                self.latest_release = rel
+                self.log("发现新版本 v%s（当前 %s）：%s" % (rel.version, __version__, rel.html_url))
+                if updater.is_source_checkout():
+                    self.v_update.set("发现新版本 v%s。当前在源码目录中运行，不会覆盖源码；请 git pull，"
+                                      "或用 --download-update DIR 获取发布包。" % rel.version)
+                    self._refresh_update_button()
+                    if not auto:
+                        messagebox.showinfo(APP, "发现新版本 v%s。\n\n当前从源码目录运行，自动更新不会覆盖源码。\n"
+                                            "请用 git pull，或运行 python stickmaker --download-update DIR 下载发布包。\n\n%s"
+                                            % (rel.version, rel.html_url))
+                    return
+                self.v_update.set("发现新版本 v%s（当前 %s）" % (rel.version, __version__))
+                self.b_update.configure(text="更新到 v%s" % rel.version)
+                self._refresh_update_button()
+                self.ask_update(rel)
+                return
+            self.latest_release = None
+            self.v_update.set("已是最新版本 %s" % __version__)
+            self.b_update.configure(text="检查更新")
+            self.log("已是最新版本 %s。" % __version__)
+            self._refresh_update_button()
+            if not auto:
+                messagebox.showinfo(APP, "当前已是最新版本 v%s。" % __version__)
+            return
+        if action == "error":
+            msg, auto = payload
+            self.update_busy = False
+            self.v_update.set("检查更新失败（当前版本 %s，稍后可以再试）" % __version__)
+            self.b_update.configure(text="检查更新")
+            self.log("检查更新失败：%s" % msg)
+            self._refresh_update_button()
+            if not auto:
+                messagebox.showwarning(APP, "检查更新失败：\n\n%s" % msg)
+            return
+        if action == "staged":
+            staged = payload
+            self.busy = False
+            self.log("更新 v%s 已下载、解压并通过校验，正在退出以安装…" % staged.version)
+            self.v_update.set("正在安装 v%s 并重启…" % staged.version)
+            try:
+                self.save_settings()
+                updater.spawn_apply(staged, app_root=updater.APP_ROOT, product_root=settings.PRODUCT,
+                                    python_exe=sys.executable, relaunch=True)
+            except (OSError, updater.UpdateError) as e:
+                self.log("安装更新失败：%s" % e)
+                self.v_update.set("安装更新失败，仍在使用 %s" % __version__)
+                self.latest_release = staged.release
+                self.b_update.configure(text="重试更新 v%s" % staged.release.version)
+                self._refresh_update_button()
+                updater.discard_staged(staged)
+                messagebox.showerror(APP, "安装更新失败：\n\n%s" % e)
+                return
+            self.update_idletasks()
+            self.closing = True
+            self.destroy()
+            return
+        if action == "failed":
+            msg, rel = payload
+            self.busy = False
+            self.v_update.set("更新 v%s 失败，仍在使用 %s" % (rel.version, __version__))
+            self.latest_release = rel
+            self.b_update.configure(text="重试更新 v%s" % rel.version)
+            self.log("更新失败：%s" % msg)
+            self._refresh_update_button()
+            messagebox.showerror(APP, "下载或校验更新失败：\n\n%s" % msg)
+
+    def ask_update(self, rel):
+        if self.busy or self.update_busy or self.latest_release is None:
+            return
+        if updater.is_source_checkout() or getattr(sys, "frozen", False):
+            messagebox.showinfo(APP, "当前运行方式不能原地自动更新，请从发布页获取新版：\n%s" % rel.html_url)
+            return
+        notes = rel.notes.strip()
+        if len(notes) > 700:
+            notes = notes[:700].rstrip() + "…"
+        msg = "发现新版本 v%s（当前 v%s）。\n\n%s\n\n现在下载、校验并安装吗？\n" \
+              "制盘软件会自动重启，个人设置 settings.local.json 保留不动。" % (
+                  rel.version, __version__, notes or "发布页：" + rel.html_url)
+        if not messagebox.askyesno(APP, msg):
+            self.v_update.set("发现新版本 v%s，尚未安装（当前 %s）" % (rel.version, __version__))
+            return
+        self.save_settings()
+        self.busy = True
+        self.update_state()
+        self.v_update.set("正在下载并校验更新 v%s…" % rel.version)
+        self.log("—— 下载并校验更新 v%s" % rel.version)
+
+        def work():
+            try:
+                staged = updater.stage_update(rel, settings.PRODUCT, log=self.log)
+                self.logq.put(("update", "staged", staged))
+            except updater.UpdateError as e:
+                self.logq.put(("update", "failed", (str(e), rel)))
+            except OSError as e:
+                self.logq.put(("update", "failed", (str(e), rel)))
+
+        threading.Thread(target=work, daemon=True).start()
 
     def pick_source(self):
         d = filedialog.askdirectory(title="选择成品文件夹（bundle 或完整 U 盘内容）", initialdir=self.v_source.get() or None)
@@ -345,6 +496,7 @@ class App(tk.Tk):
     def update_state(self):
         if not hasattr(self, "b_write"):
             return
+        self._refresh_update_button()
         d = self.selected_drive()
         can_patch = (self.v_platform.get() == "au" and self.v_target_kind.get() == "drive"
                      and d is not None and not d.problem() and not self.busy)

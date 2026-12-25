@@ -33,13 +33,19 @@
 3. **上车**：发动机运转时插入 U 盘。默认的「自动安装」会倒计时 20 秒（拔盘即取消），安装后车机自动重启一次；之后再插只做只读检查。
 4. **卸载**：用制盘软件做一张「自动卸载」盘插上即可。
 
+制盘软件会向本仓库的 [GitHub Releases](https://github.com/kkraymei/mazda-connect-nexus/releases) 自动检查更新，
+确认后下载新版制盘软件和成品包、校验 SHA-256 并自动重启；个人设置保留在本机。详见
+[docs/stickmaker.md 的「自动更新」](docs/stickmaker.md#自动更新github-releases)。
+
 ## 从源码编译
 
-WSL 或 Linux，需要 [m3-toolchain](https://github.com/lmagder/m3-toolchain)（ARM 交叉编译器，仓库里是 git 子模块 `mazda/m3-toolchain`）、node 和 python3：
+WSL 或 Linux，需要 [m3-toolchain](https://github.com/lmagder/m3-toolchain)（ARM 交叉编译器）、node 和 python3。
+所用版本固定在 [`mazda/m3-toolchain.commit`](mazda/m3-toolchain.commit)，不随本仓库分发：
 
 ```bash
-git submodule update --init mazda/m3-toolchain      # 或 git clone https://github.com/lmagder/m3-toolchain ~/m3-toolchain
-M3TOOLCHAIN=$PWD/mazda/m3-toolchain sh tools/build_bundle.sh
+git clone https://github.com/lmagder/m3-toolchain ~/m3-toolchain
+git -C ~/m3-toolchain checkout "$(tr -d '[:space:]' < mazda/m3-toolchain.commit)"
+M3TOOLCHAIN=~/m3-toolchain sh tools/build_bundle.sh
 # → out/bundle-<版本>/，在制盘软件里选它
 ```
 
