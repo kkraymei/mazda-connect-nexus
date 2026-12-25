@@ -21,8 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
       - name: Stick maker unit tests
@@ -54,13 +54,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Resolve pinned m3-toolchain commit
         id: toolchain
         run: echo "sha=$(tr -d '[:space:]' < mazda/m3-toolchain.commit)" >> "$GITHUB_OUTPUT"
       - name: Cache m3-toolchain
         id: toolchain-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: mazda/m3-toolchain
           key: m3-toolchain-${{ steps.toolchain.outputs.sha }}
@@ -72,7 +72,7 @@ jobs:
           git clone --filter=blob:none https://github.com/lmagder/m3-toolchain mazda/m3-toolchain
           git -C mazda/m3-toolchain checkout --detach "${{ steps.toolchain.outputs.sha }}"
           rm -rf mazda/m3-toolchain/.git
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '20'
       - name: Build the bundle
@@ -83,7 +83,7 @@ jobs:
           ( cd out && mv bundle "bundle-$VER" && zip -qr "cphud-bundle-$VER.zip" "bundle-$VER" )
           zip -qr "out/cphud-stickmaker-$VER.zip" stickmaker -x 'stickmaker/tests/*' 'stickmaker/settings.local.json' '*/__pycache__/*'
           ( cd out && sha256sum ./*.zip > SHA256SUMS && cat SHA256SUMS )
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: cphud-bundle
           path: |
@@ -99,7 +99,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: cphud-bundle
           path: out
