@@ -6,10 +6,6 @@ See the next turn, distance and lane guidance from Apple CarPlay or Android Auto
 
 **[下载 / Releases](https://github.com/kkraymei/mazda-connect-nexus/releases/latest)** · [兼容性](#兼容性) · [快速开始](#快速开始) · [仪表演示](#仪表演示) · [English](#english) · [Build](#build)
 
-![示意图：250 米后右转进入 Harbour Rd，建议走右侧车道，原厂导航限速为 60。Illustration of a right turn, lane guidance and OEM speed limit.](docs/hud-example.svg)
-
-*HUD 信息示意，实际布局和可显示的内容取决于仪表与导航应用。Illustration only. Layout and available guidance vary by cluster and app.*
-
 ## 兼容性
 
 先确认车机型号、固件版本和原厂 HUD。**CMU150 仅面向 `74.00.324A`**，需要车机已支持相应的 CarPlay 或 Android Auto 投屏。
