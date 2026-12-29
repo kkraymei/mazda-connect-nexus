@@ -1,112 +1,108 @@
-# Mazda Connect Nexus：CarPlay / Android Auto / HiCar 导航上原厂 HUD
+# Mazda Connect Nexus
 
-将 CarPlay 和 Android Auto 导航信息显示在受支持马自达车型的原厂 HUD 上。面向 CMU150 74.00.324A 固件，HiCar 为可选功能；欧版和北美版仅经模拟器验证。
+**用 CarPlay 或 Android Auto 导航，在马自达原厂抬头显示（HUD）上看下一步转向、距离和推荐车道。**
 
-Show CarPlay and Android Auto directions on the factory Mazda HUD. Targets CMU150 firmware 74.00.324A, with optional HiCar; EU and North American builds are emulator-tested only.
+See the next turn, distance and lane guidance from Apple CarPlay or Android Auto on your factory Mazda HUD.
 
-## English overview
+**[下载 / Releases](https://github.com/kkraymei/mazda-connect-nexus/releases/latest)** · [兼容性](#兼容性) · [快速开始](#快速开始) · [仪表演示](#仪表演示) · [English](#english) · [Build](#build)
 
-**Mazda Connect Nexus** is an unofficial community modification that brings smartphone navigation to the
-factory head-up display (HUD) of supported Mazda vehicles. It targets the **CMU150** infotainment unit on
-firmware **74.00.324A**, with packages for Australia/New Zealand (`ADR 4A N`), Europe (`EU`), and North
-America (`NA`). The installer rejects other firmware versions.
+![示意图：250 米后右转进入 Harbour Rd，建议走右侧车道，原厂导航限速为 60。Illustration of a right turn, lane guidance and OEM speed limit.](docs/hud-example.svg)
 
-The project shows turn arrows, distances, street names, lane guidance, and speed-limit information on the
-original HUD for CarPlay and Android Auto. Optional features add Huawei HiCar projection with HUD navigation
-and a circular gauge page overlaid on the center display. Features can be enabled individually when preparing
-the USB drive with **StickMaker**, a Python desktop application with both a graphical interface and a command
-line.
+*HUD 信息示意，实际布局和可显示的内容取决于仪表与导航应用。Illustration only. Layout and available guidance vary by cluster and app.*
 
-**Installation and safety.** Use StickMaker to write a FAT32 USB drive, insert it into the car while the engine
-is running, and follow the countdown or on-screen menu. Before changing anything, the installer performs a
-read-only compatibility check. It records every change it makes, so uninstalling reverts only this package and
-leaves other modifications intact. Select the region and steering side when creating the stick; the on-unit
-check compares them with the vehicle. The EU and NA packages have completed installation, verification, and
-uninstall in an emulator with their respective OEM firmware, but have not yet been tested on a real vehicle.
+## 兼容性
 
-**Chinese-market head units.** The `cn/` directory is a separate, experimental implementation for the Desay SV
-G5 (Yuelian G5) head unit. Its CarLife HUD supports firmware `KD5J-31-042.1` and `KD5T-31-042.1`; these images
-must never be mixed. Choose by firmware version, part number, and Bose versus non-Bose amplifier, not by
-vehicle model. It has not been verified on a real car, and only CarLife currently supports StickMaker
-installation; CarPlay and HiCar support there remain experimental.
+先确认车机型号、固件版本和原厂 HUD。**CMU150 仅面向 `74.00.324A`**，需要车机已支持相应的 CarPlay 或 Android Auto 投屏。
 
-**Getting started.** Download `cphud-bundle-<version>.zip` from
-[GitHub Releases](https://github.com/kkraymei/mazda-connect-nexus/releases), then follow the
-[StickMaker guide](docs/stickmaker.md) (in Chinese). StickMaker checks this repository for updates
-automatically and can download, verify with SHA-256, and install new versions of both the desktop app and the
-product bundle. StickMaker keeps personal settings locally; the head unit's Bluetooth address and optional
-pairing data are used only for the stick you create and are never uploaded to this repository. Build
-instructions and technical notes are under [docs/](docs/) and in the Chinese sections below.
+| 车机与地区 | 制盘预设 | 验证范围 |
+| --- | --- | --- |
+| CMU150 · 澳洲 / 新西兰 `ADR 4A N` | `au` · 右舵 · m / km | 主要开发平台，参考车辆为澳洲版 CX-9，已换装 2021 款仪表 |
+| CMU150 · 欧洲 `EU` | `eu` · 左舵 · m / km，英国 / 爱尔兰用 `uk` · 右舵 · yd / mi | 仅在对应原厂固件的模拟器中验证安装、检查与卸载 |
+| CMU150 · 北美 `NA` | `na` · 左舵 · ft / mi | 同样仅经模拟器验证，尚无实车验证 |
+| 国产悦联 G5 · 德赛西威 | [独立实验方案](cn/README.md) | 仅 CarLife 可制盘安装，无实车验证 |
 
-Mazda Connect Nexus is free software under the GNU Affero General Public License v3.0 (see [LICENSE](LICENSE)).
-It is an independent community project, not affiliated with or endorsed by Mazda Motor Corporation. Use at your
-own risk.
+> **悦联 G5 需要单独刷写固件，请跳过下方 CMU150 安装步骤。** `KD5J-31-042.1` 与 `KD5T-31-042.1` 不可混刷，须逐项核对版本、零件号和 Bose / 非 Bose 功放。G5 目前实现了 CarLife 转向、距离和箭头校准，未提供路名或车道提示。CarPlay、HiCar 仍处于台架实验阶段。
 
-把手机导航的转向箭头、距离、路名和限速显示到马自达原厂抬头显示（HUD）上，并可选装 HiCar 投屏和仪表盘页面。
-目标车机：CMU150，固件 74.00.324A，澳洲版（ADR 4A N）、欧版（EU）、北美版（NA）三个升级包。其他固件版本安装时会被拒绝。
-制盘时选地区和左右舵（右舵靠左行驶、左舵靠右行驶），见 [docs/stickmaker.md](docs/stickmaker.md#地区与左右舵)；
-欧版和北美版在模拟器里按各自的原厂固件跑通了安装、检查和卸载，**还没有上过实车**。
-国产悦联 G5 的 CarLife HUD 支持 `KD5J-31-042.1` 和 `KD5T-31-042.1` 两份固件，**不可混刷**；按车机版本、零件号和是否 Bose 选，不要按车型选。目前**无实车验证**，只有 CarLife 支持制盘安装，CarPlay/HiCar 仍为实验程序，见 [cn/README.md](cn/README.md)。
+## CMU150 功能
 
-> **免责声明 / Disclaimer.** 这是非官方的社区改装，与马自达公司没有任何关系。“Mazda” 仅用于说明运行硬件。
-> 风险自负，可能影响车辆保修，作者不提供任何担保（见 [LICENSE](LICENSE)）。
-> This is an unofficial, community-developed modification, not affiliated with or endorsed by Mazda Motor
-> Corporation. Use at your own risk; there is no warranty of any kind (see [LICENSE](LICENSE)).
+一张 U 盘可同时配置 CarPlay 和 Android Auto。手机导航结束后，原厂导航可重新接管 HUD。
 
-## 功能（制作 U 盘时可单独开关）
+| 功能 | 上车后能看到什么 | 使用条件 |
+| --- | --- | --- |
+| **Apple CarPlay** · 核心 | 转向箭头、剩余距离和路名。长直路上可显示当前道路，接近转弯时切回目标道路 | 取决于 iPhone 和地图应用提供的数据及 HUD 字库 |
+| **CarPlay 车道引导** | 在多车道路口显示推荐车道 | 勾选 iAP2 补丁，U 盘会保留少量有容量上限的记录 |
+| **Android Auto** | Google 地图、Waze 的转向、距离、路名及可用的车道提示，保留原厂媒体、触摸与音频设置 | 车道依赖手机和车机协商的协议版本 |
+| **原厂限速标志** | 手机导航时保留马自达地图的限速值和单位，减少两套导航争用 HUD 造成的闪烁 | 需要原厂导航 SD 卡，缺卡时跳过限速模块 |
+| **华为 HiCar** · 可选 | 有线投屏、主页入口、旋钮和音乐 / 导航快捷键，媒体、语音与导航提示分开处理 | [HiCar 导航上 HUD](au/hicar/nav-hud.conf) 和随附的 [CarLife 探针](au/carlife/README.md) 仍属实验功能 |
+| **中控仪表** · 可选 | RXFC 红琥珀 / RXFD 白蓝双表盘，显示转速、车速、挡位、G 值及最近 30 秒的转速和油耗曲线 | 只读车辆信号，使用期间保持插盘。拔盘或重启后恢复原厂页面 |
 
-| 功能 | 说明 |
-|---|---|
-| CarPlay HUD（核心） | iPhone CarPlay 的转向箭头、距离、路名上 HUD |
-| 限速标志 | 从原厂导航取限速值；HUD 不在投屏与原厂导航之间闪烁（需导航 SD 卡） |
-| Android Auto HUD | Google 地图、Waze 的转向、距离、车道上 HUD |
-| CarPlay 车道（iAP2） | 从 iPhone 的 iAP2 数据取车道信息 |
-| 华为 HiCar | 常驻 HiCar 投屏、主页按钮、导航上 HUD；含 CarLife 试验 |
-| 仪表盘页面 | 中控屏叠加圆环仪表（转速、车速、G 力、油耗） |
+[地区与左右舵](docs/stickmaker.md#地区与左右舵)可单独调整，影响 HiCar / CarLife 的环岛出口、掉头方向和距离单位，以及仪表的 km/h 或 mph 显示。开发者还可查阅 [C3 / MdPilot 限速同步](docs/unified.md)，该实验选项默认关闭。
 
-安装只改补丁需要的几处配置并逐项记录，卸载按记录撤销，其他改装的改动保留；安装前的只读检查不通过就什么都不改。
-详细改动见 [au/README.md](au/README.md)。
+## 仪表演示
+
+**电脑上就能试。** 下载并解压 [源码 ZIP](https://github.com/kkraymei/mazda-connect-nexus/archive/refs/heads/main.zip)，用浏览器打开 [`au/ui/design/analog.html`](au/ui/design/analog.html) 即可看到模拟数据。按 **Enter** 进入设置或修改选项，**M / N** 移动选择，**← / →** 翻页，**Esc** 返回。
+
+在车上，等到 **Gauge ready** 出现，再用旋钮打开 **应用 → 油耗监视器**。制盘时可选「只读检查」并勾选「仪表盘页面」，无需安装 HUD 补丁。仪表也支持「自动安装」模式，与「屏幕菜单」不兼容。请在停车时调整设置。[仪表使用说明](au/ui/trial/README.md)
 
 ## 快速开始
 
-1. **拿到成品包**：从 GitHub Releases 下载 `cphud-bundle-<版本>.zip` 并解压；或自己编译（见下）。
-2. **制作 U 盘**：准备一个 FAT32 格式的 U 盘，双击 `stickmaker/StickMaker.cmd`（需要 [Python 3.8+](https://www.python.org/downloads/)），
-   选成品包 → 选 U 盘 → 勾选功能 → 写入。说明见 [docs/stickmaker.md](docs/stickmaker.md)。
-3. **上车**：发动机运转时插入 U 盘。默认的「自动安装」会倒计时 20 秒（拔盘即取消），安装后车机自动重启一次；之后再插只做只读检查。
-4. **卸载**：用制盘软件做一张「自动卸载」盘插上即可。
+1. **下载两个同版本的压缩包**。在 [Releases](https://github.com/kkraymei/mazda-connect-nexus/releases/latest) 的 Assets 中下载并解压 `cphud-stickmaker-<版本>.zip`（电脑制盘工具）和 `cphud-bundle-<版本>.zip`（车机成品包）。已有 StickMaker 的用户可直接在工具内检查更新。
+2. **先制作检查盘**。准备 FAT32 U 盘和带 Tk 的 [Python 3.8+](https://www.python.org/downloads/)。Windows 双击 `stickmaker/StickMaker.cmd`，macOS / Linux 在解压目录运行 `python3 stickmaker`。选择 `bundle-<版本>` 文件夹、U 盘、地区和驾驶位，选「只读检查」后写入。macOS / Linux 的磁盘检测尚未实机验证。
+3. **检查车机**。停车并保持发动机运转，插盘查看结果。地区或左右舵不匹配只会提示，请核对后再继续。不要与其他 HUD 补丁叠装。
+4. **选择功能并重新制盘**。可选「屏幕菜单」或「自动安装」。自动安装有 20 秒倒计时，期间拔盘可取消。**安装开始后不要拔盘或熄火**。车机会重启一次，同一张自动安装盘再次插入时只做检查。首次测试 CarPlay 建议重新配对，用有线连接和 Apple 地图验证。
+5. **需要撤销时**，制作「自动卸载」盘。安装器按记录撤销本项目的改动，保留其他改装。详见[车机改动与卸载说明](au/README.md)。
 
-制盘软件会向本仓库的 [GitHub Releases](https://github.com/kkraymei/mazda-connect-nexus/releases) 自动检查更新，
-确认后下载新版制盘软件和成品包、校验 SHA-256 并自动重启；个人设置保留在本机。详见
-[docs/stickmaker.md 的「自动更新」](docs/stickmaker.md#自动更新github-releases)。
+**[StickMaker](docs/stickmaker.md)** 提供图形界面和命令行，支持导出到文件夹、逐文件读回校验、只写变化文件和失败回退。确认更新后，工具会下载制盘程序和成品包并核对 SHA-256。个人设置、车机蓝牙地址和配对资料不会上传到 GitHub。
 
-## 从源码编译
+## English
 
-WSL 或 Linux，需要 [m3-toolchain](https://github.com/lmagder/m3-toolchain)（ARM 交叉编译器）、node 和 python3。
-所用版本固定在 [`mazda/m3-toolchain.commit`](mazda/m3-toolchain.commit)，不随本仓库分发：
+**Mazda Connect Nexus** brings turn-by-turn directions to the factory head-up display on **CMU150 firmware 74.00.324A**. Your unit needs a factory HUD and support for the phone projection system you use. Australia / New Zealand (`ADR 4A N`) is the main development target. **EU and NA installation, checks and removal have only been tested in an emulator.**
+
+- **CarPlay** shows the turn, distance and street name. On long stretches, the HUD can show your current road until the next turn approaches. Enable the optional iAP2 module for lane guidance.
+- **Android Auto** adds Google Maps and Waze guidance, including lanes when available, while keeping Mazda’s media, touch and audio settings. Both phone platforms can share the **factory speed-limit sign** with a Mazda navigation SD card. The stock navigation system resumes control when phone guidance ends.
+- **Wired Huawei HiCar** adds a home-screen shortcut, commander controls and separate audio handling for music, navigation and voice prompts. HiCar HUD output and the bundled CarLife probe are experimental.
+- **USB gauges** temporarily overlay the Fuel Economy Monitor with speed, RPM, gear, G-force and 30-second trends. Try both designs offline by opening [`analog.html`](au/ui/design/analog.html) from the extracted source tree. Press **Enter** for settings, **M / N** to select, **← / →** to change pages and **Esc** to return.
+
+**CMU150 setup** · Extract both `cphud-stickmaker-<version>.zip` and `cphud-bundle-<version>.zip` from the [same release](https://github.com/kkraymei/mazda-connect-nexus/releases/latest). With Python 3.8+ and Tk, run `stickmaker/StickMaker.cmd` on Windows or `python3 stickmaker` on macOS / Linux. Select the bundle folder, FAT32 drive, region and steering side. Start with **只读检查** (check only). Review warnings before proceeding. Avoid combining HUD patches.
+
+While parked with the engine running, use **自动安装** (auto-install) or **屏幕菜单** (menu). You can cancel during the 20-second auto-install countdown. Once installation starts, keep the USB drive connected and the engine running through the reboot. **自动卸载** (auto-uninstall) reverses the recorded changes. [StickMaker](docs/stickmaker.md) verifies writes, supports incremental updates and checks release downloads against SHA-256. Settings and pairing data stay local.
+
+**Desay SV G5** is a [separate experimental platform](cn/README.md) with no in-car validation. Only CarLife turns and distances are installable. Never mix `KD5J-31-042.1` and `KD5T-31-042.1`. Match firmware, part number and amplifier before flashing.
+
+## Build
+
+在公开仓库根目录使用 WSL 或 Linux，需 Node.js、Python 3 和固定版本的 [m3-toolchain](https://github.com/lmagder/m3-toolchain)。
+
+From the public repository root on WSL or Linux, use Node.js, Python 3 and the pinned ARM toolchain.
 
 ```bash
 git clone https://github.com/lmagder/m3-toolchain ~/m3-toolchain
 git -C ~/m3-toolchain checkout "$(tr -d '[:space:]' < mazda/m3-toolchain.commit)"
+python3 -m unittest discover -s stickmaker/tests
 M3TOOLCHAIN=~/m3-toolchain sh tools/build_bundle.sh
-# → out/bundle-<版本>/，在制盘软件里选它
 ```
 
-补丁库的编译细节和新增补丁目标见 [docs/build.md](docs/build.md)；整体设计见 [docs/unified.md](docs/unified.md)。
+输出目录 / Output · `out/bundle-<version>/` · [编译说明 / Build guide](docs/build.md) · [HUD 数据流 / Architecture](docs/unified.md) · [功能清单 / Feature manifest](stickmaker/features.json)
 
-## 目录
+<details>
+<summary>源码目录 / Source map</summary>
 
 | 路径 | 内容 |
-|---|---|
-| `stickmaker/` | U 盘制作软件：图形界面 + 命令行，功能清单在 `features.json` |
-| `tools/build_bundle.sh` | 一次编译全部组件并生成成品包 |
-| `mazda/` | 车机补丁（每个 OEM 库一个 `LD_PRELOAD` 补丁）源码与 Makefile |
-| `au/usb/` | U 盘上运行的脚本（菜单、安装、卸载、只读检查、HiCar 守护、仪表启动） |
-| `au/hicar/`、`au/carlife/`、`au/common/` | HiCar / CarLife 程序与共用的 HUD 输出 |
-| `au/ui/` | 仪表盘页面 |
-| `install/` | iAP2 补丁的安装与卸载脚本 |
-| `cn/` | 国产悦联 G5：HUD 输出、CarLife 钩子、校准工具（实验） |
+| --- | --- |
+| [stickmaker/](stickmaker/) · [tools/build_bundle.sh](tools/build_bundle.sh) | 制盘软件与成品包构建脚本 |
+| [mazda/](mazda/) · [install/](install/) | CMU150 补丁、Makefile 与 iAP2 安装脚本 |
+| [au/usb/](au/usb/) | 检查、安装、卸载与启动脚本 |
+| [au/hicar/](au/hicar/) · [au/carlife/](au/carlife/) · [au/common/](au/common/) | 手机投屏与共用 HUD 输出 |
+| [au/ui/](au/ui/) | 中控仪表页面及测试 |
+| [cn/](cn/) | 悦联 G5 实验项目 |
+
+</details>
 
 ## 许可与致谢
+
+本项目为独立社区改装，与马自达公司无关联，可能影响车辆保修。使用风险自负，作者不提供担保。
+
+This independent community project is unaffiliated with Mazda Motor Corporation. Modifications may affect your warranty. Use at your own risk. Distributed under [AGPL-3.0](LICENSE) without warranty.
 
 GNU Affero General Public License v3.0，见 [LICENSE](LICENSE)。基于
 [KidMixer/mazda-carplay-hud](https://github.com/KidMixer/mazda-carplay-hud)、
