@@ -1,0 +1,109 @@
+name: Build
+
+# Stick maker tests, then the full ARM build laid out as a stick-maker bundle (tools/build_bundle.sh).
+# A tag vX.Y.Z publishes the bundle and the stick maker as a GitHub Release; the stick maker's
+# auto-updater downloads those assets (cphud-stickmaker-X.Y.Z.zip, cphud-bundle-X.Y.Z.zip, SHA256SUMS).
+on:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  stickmaker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Stick maker unit tests
+        run: python -m unittest discover -s stickmaker/tests -v
+      - name: Version markers agree
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import re, sys
+          sys.path.insert(0, "stickmaker")
+          from cphud_stick import __version__
+          def read(path):
+              with open(path, encoding="utf-8") as f:
+                  return f.read().strip()
+          markers = {"VERSION": read("VERSION"), "au/VERSION": read("au/VERSION"),
+                     "cn/VERSION": read("cn/VERSION"), "cphud_stick.__version__": __version__}
+          if len(set(markers.values())) != 1 or not re.fullmatch(r"\d+\.\d+\.\d+", __version__):
+              sys.exit("version markers must all be the same X.Y.Z: %r" % markers)
+          print("version", __version__)
+          PY
+      - name: Release tag matches version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          VER=$(tr -d '[:space:]' < VERSION)
+          test "$GITHUB_REF_NAME" = "v$VER" || { echo "tag $GITHUB_REF_NAME does not match source version v$VER"; exit 1; }
+
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Resolve pinned m3-toolchain commit
+        id: toolchain
+        run: echo "sha=$(tr -d '[:space:]' < mazda/m3-toolchain.commit)" >> "$GITHUB_OUTPUT"
+      - name: Cache m3-toolchain
+        id: toolchain-cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: mazda/m3-toolchain
+          key: m3-toolchain-${{ steps.toolchain.outputs.sha }}
+      - name: Fetch m3-toolchain (cache miss only)
+        if: steps.toolchain-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          rm -rf mazda/m3-toolchain
+          git clone --filter=blob:none https://github.com/lmagder/m3-toolchain mazda/m3-toolchain
+          git -C mazda/m3-toolchain checkout --detach "${{ steps.toolchain.outputs.sha }}"
+          rm -rf mazda/m3-toolchain/.git
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '20'
+      - name: Build the bundle
+        run: |
+          set -euo pipefail
+          M3TOOLCHAIN="$PWD/mazda/m3-toolchain" TESTS=0 WITH_DIAG=0 sh tools/build_bundle.sh out/bundle
+          VER=$(tr -d '[:space:]' < VERSION)
+          ( cd out && mv bundle "bundle-$VER" && zip -qr "cphud-bundle-$VER.zip" "bundle-$VER" )
+          zip -qr "out/cphud-stickmaker-$VER.zip" stickmaker -x 'stickmaker/tests/*' 'stickmaker/settings.local.json' '*/__pycache__/*'
+          ( cd out && sha256sum ./*.zip > SHA256SUMS && cat SHA256SUMS )
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: cphud-bundle
+          path: |
+            out/*.zip
+            out/SHA256SUMS
+          retention-days: 14
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [stickmaker, bundle]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: cphud-bundle
+          path: out
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/*.zip out/SHA256SUMS --repo "$GITHUB_REPOSITORY" --generate-notes

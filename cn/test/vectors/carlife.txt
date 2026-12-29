@@ -1,0 +1,8 @@
+# <action> <code> <remain metres> [road]; run with CPHUD_CARLIFE_STALE_S=1
+1 7 352 长安街
+2 7 351 长安街
+2 3 1490 建国路
+sleep 2500
+2 24 40 终点
+3 24 0 终点
+exception

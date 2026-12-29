@@ -1,0 +1,6 @@
+#!/bin/sh
+# Trampoline run by the .up filename trigger (CVE-2024-8359). Both trigger
+# files fire; the mkdir lock lets only one start the menu.
+mkdir /tmp/cphud-au-lock 2>/dev/null || exit 0
+trap 'rmdir /tmp/cphud-au-lock 2>/dev/null' EXIT
+sh "$(dirname "$0")/tweaks.sh"

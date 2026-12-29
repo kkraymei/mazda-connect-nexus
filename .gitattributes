@@ -1,0 +1,8 @@
+# Scripts that run on the head unit must keep LF endings.
+*.sh text eol=lf
+au/usb/t text eol=lf
+au/usb/combo/t text eol=lf
+*.conf text eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.py text eol=lf

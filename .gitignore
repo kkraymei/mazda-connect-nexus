@@ -1,0 +1,15 @@
+# Build output
+/out/
+# Auto-updater staging (downloads, verified files, apply log); never committed
+/.nexus-update-*/
+# Cross compiler checked out locally by the build docs (version pinned in mazda/m3-toolchain.commit)
+/mazda/m3-toolchain/
+/au/hicar/out/
+/cn/out/
+/au/carlife/out/
+/mazda/build*/
+__pycache__/
+*.pyc
+# Personal data must never be committed: pairing records, local stick settings
+hichain.dat
+/stickmaker/settings.local.json

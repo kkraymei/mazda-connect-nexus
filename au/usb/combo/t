@@ -1,0 +1,15 @@
+#!/bin/sh
+# Trampoline run by the .up filename trigger (CVE-2024-8359). Both trigger
+# files fire; the mkdir lock lets only one start.
+# Combined stick (au/tools/package_combo.sh): the HUD read-only check runs in
+# the foreground as on the HUD stick; the gauge trial waits in the background
+# until that check has started recording, then starts by itself.
+mkdir /tmp/cphud-au-lock 2>/dev/null || exit 0
+trap 'rmdir /tmp/cphud-au-lock 2>/dev/null' EXIT
+d=$(dirname "$0")
+if [ -r "$d/cphud-combo" ] && [ -r "$d/gauge-after-hud.sh" ]; then
+    # Log folders already on the stick, listed before the HUD check can add one.
+    COMBO_OLD=$(cd "$d" && echo cphud-au/logs/*/); export COMBO_OLD
+    sh "$d/gauge-after-hud.sh" < /dev/null > /dev/null 2>&1 &
+fi
+sh "$d/tweaks.sh"
